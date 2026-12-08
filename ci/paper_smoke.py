@@ -59,7 +59,7 @@ def wait_for(predicate, seconds):
             raise RuntimeError("Server output closed")
         seen.append(line)
         if predicate(line):
-            return
+            return line
     raise RuntimeError("Timed out waiting for expected server output")
 
 def command(value):

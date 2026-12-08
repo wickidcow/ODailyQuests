@@ -2,7 +2,7 @@ import org.gradle.api.attributes.java.TargetJvmVersion
 
 plugins {
     id 'java'
-    id 'com.gradleup.shadow' version '9.4.1'
+    id 'com.gradleup.shadow' version '9.6.1'
     id 'maven-publish'
 }
 
@@ -53,11 +53,19 @@ repositories {
     maven { url = 'https://jitpack.io' }
 }
 
+// Isolated legacy drivers for read/upgrade regression tests, never packaged.
+configurations {
+    legacySqlite
+    legacyH2
+}
+
 dependencies {
+    legacySqlite('org.xerial:sqlite-jdbc:3.53.0.0') { transitive = false }
+    legacyH2('com.h2database:h2:2.4.240') { transitive = false }
     /* database management */
-    compileOnly 'com.zaxxer:HikariCP:7.0.2'
-    compileOnly 'org.xerial:sqlite-jdbc:3.53.0.0'
-    compileOnly 'com.h2database:h2:2.4.240'
+    compileOnly 'com.zaxxer:HikariCP:7.1.0'
+    compileOnly 'org.xerial:sqlite-jdbc:3.54.1.0'
+    compileOnly 'com.h2database:h2:2.5.252'
 
     /* Paper 26.4 is the primary API target; plugin.yml keeps 1.21.11 as the support floor. */
     compileOnly("io.papermc.paper:paper-api:${paperApiVersion}") {
@@ -82,7 +90,7 @@ dependencies {
 
     /* economy & points */
     compileOnly 'com.github.MilkBowl:VaultAPI:1.7.1'
-    compileOnly 'org.black_ixx:playerpoints:3.2.6'
+    compileOnly 'org.black_ixx:playerpoints:3.3.5'
     compileOnly('com.github.Realizedd:TokenManager:3.2.4') { transitive = false }
 
     /* npcs */
@@ -98,7 +106,7 @@ dependencies {
     compileOnly 'com.bgsoftware:WildStackerAPI:2025.2'
 
     /* guis */
-    compileOnly 'me.clip:placeholderapi:2.11.6'
+    compileOnly 'me.clip:placeholderapi:2.12.3'
 
     /* custom items */
     compileOnly 'io.th0rgal:oraxen:1.213.0'
@@ -116,12 +124,12 @@ dependencies {
     compileOnly 'com.github.N0RSKA:UltimateAutoRestartAPI:2023.12'
 
     /* protection */
-    compileOnly 'com.sk89q.worldguard:worldguard-bukkit:7.0.7'
-    compileOnly 'com.palmergames.bukkit.towny:towny:0.100.3.1'
+    compileOnly 'com.sk89q.worldguard:worldguard-bukkit:7.0.21'
+    compileOnly 'com.palmergames.bukkit.towny:towny:0.103.3.0'
 
     /* PlotSquared API pinned directly so its BOM cannot force an obsolete Paper API. */
-    compileOnly "com.intellectualsites.plotsquared:plotsquared-core:7.5.12"
-    compileOnly("com.intellectualsites.plotsquared:plotsquared-bukkit:7.5.12") {
+    compileOnly "com.intellectualsites.plotsquared:plotsquared-core:7.6.1"
+    compileOnly("com.intellectualsites.plotsquared:plotsquared-bukkit:7.6.1") {
         transitive = false
     }
 
@@ -134,6 +142,9 @@ dependencies {
     compileOnly 'com.willfp:eco:6.76.2'
 
     /* tests */
+    testImplementation 'com.zaxxer:HikariCP:7.1.0'
+    testRuntimeOnly 'org.xerial:sqlite-jdbc:3.54.1.0'
+    testRuntimeOnly 'com.h2database:h2:2.5.252'
     testImplementation platform('org.junit:junit-bom:5.12.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testImplementation("io.papermc.paper:paper-api:${defaultPaperApiVersion}") {
@@ -160,6 +171,11 @@ tasks.withType(JavaCompile).configureEach {
 tasks.test {
     useJUnitPlatform()
     failFast = false
+    inputs.files(configurations.legacySqlite, configurations.legacyH2)
+    doFirst {
+        systemProperty 'odq.legacy.sqlite', configurations.legacySqlite.singleFile.absolutePath
+        systemProperty 'odq.legacy.h2', configurations.legacyH2.singleFile.absolutePath
+    }
 }
 
 tasks.shadowJar {

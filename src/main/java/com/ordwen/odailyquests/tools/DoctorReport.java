@@ -50,7 +50,7 @@ public final class DoctorReport {
         line(sender, "Streak rewards", Boolean.toString(cfg.getBoolean("streak_rewards.enabled", false)));
         line(sender, "Community quests", Boolean.toString(cfg.getBoolean("community_quests.enabled", false)));
         line(sender, "Reroll cost", Boolean.toString(cfg.getBoolean("reroll_cost.enabled", false)));
-        line(sender, "Integrations", String.join(", ", enabledIntegrations()));
+        line(sender, "Integrations", String.join(", ", enabledIntegrations(plugin)));
         line(sender, "ExcellentCrates hook", CrateOpenListener.status());
         if (sender instanceof org.bukkit.entity.Player player) {
             line(sender, "Your streak", Integer.toString(StreakService.getStreak(player.getUniqueId())));
@@ -84,18 +84,14 @@ public final class DoctorReport {
         }
     }
 
-    private static List<String> enabledIntegrations() {
-        String[] names = {
-                "Vault", "PlaceholderAPI", "Citizens", "FancyNpcs", "MythicMobs", "EliteMobs",
-                "ItemsAdder", "Oraxen", "Nexo", "Towny", "Slimefun", "Pylon", "Rebar",
-                "PyroFishingPro", "ValhallaMMO", "mcMMO", "MMOItems", "MMOCore",
-                "EvenMoreFish", "CustomFishing", "ExcellentCrates"
-        };
+    private static List<String> enabledIntegrations(ODailyQuests owner) {
         List<String> enabled = new ArrayList<>();
-        for (String name : names) {
-            Plugin plugin = Bukkit.getPluginManager().getPlugin(name);
-            if (plugin != null && plugin.isEnabled()) enabled.add(name);
+        for (String name : owner.getDescription().getSoftDepend()) {
+            Plugin dependency = Bukkit.getPluginManager().getPlugin(name);
+            if (dependency != null && dependency.isEnabled()) {
+                enabled.add(dependency.getName() + " " + dependency.getDescription().getVersion());
+            }
         }
-        return enabled;
+        return enabled.stream().distinct().sorted(String.CASE_INSENSITIVE_ORDER).toList();
     }
 }

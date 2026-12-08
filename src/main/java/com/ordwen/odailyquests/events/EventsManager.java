@@ -129,7 +129,9 @@ public class EventsManager {
         registerIfPluginEnabled("WildStacker", () -> pluginManager.registerEvents(new WildStackerListener(), oDailyQuests));
         registerIfPluginEnabled("RoseStacker", () -> pluginManager.registerEvents(new RoseStackerListener(), oDailyQuests));
         registerIfPluginEnabled("CustomCrops", () -> pluginManager.registerEvents(new CropBreakListener(), oDailyQuests));
-        registerIfPluginEnabled("Votifier", () -> pluginManager.registerEvents(new VotifierListener(), oDailyQuests));
+        if (PluginUtils.isPluginEnabled("Votifier") || PluginUtils.isPluginEnabled("NuVotifier")) {
+            registerSafely(() -> pluginManager.registerEvents(new VotifierListener(), oDailyQuests), "Votifier/NuVotifier");
+        }
         registerIfPluginEnabled("ExcellentCrates", () -> CrateOpenListener.register(pluginManager, oDailyQuests));
         registerIfPluginEnabled("Citizens", () -> pluginManager.registerEvents(new CitizensHook(oDailyQuests.getInterfacesManager()), oDailyQuests));
         registerIfPluginEnabled("FancyNpcs", () -> pluginManager.registerEvents(new FancyNpcsHook(oDailyQuests.getInterfacesManager()), oDailyQuests));
@@ -151,7 +153,7 @@ public class EventsManager {
     private void registerSafely(final Runnable registerAction, final String prettyName) {
         try {
             registerAction.run();
-        } catch (LinkageError e) {
+        } catch (LinkageError | RuntimeException e) {
             PluginLogger.warn("Cannot hook into " + prettyName + " events. This is usually caused by an incompatible " + prettyName + " version.");
             PluginLogger.warn("Details: " + e.getMessage());
         }

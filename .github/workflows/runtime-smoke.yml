@@ -119,6 +119,20 @@ jobs:
             fi
             curl --fail --location --retry 3 "https://hangar.papermc.io/api/v1/projects/NightExpress/ExcellentCrates/versions/$CRATES/PAPER/download" -o smoke-server/plugins/ExcellentCrates.jar
           fi
+          if [[ "$CRATES" == '7.3.0' ]]; then
+            # 7.3 selects the PacketEvents hologram backend. Prefer a release for the exact
+            # server version; if unavailable, explicitly record a 26.3 compatibility experiment.
+            PE_VERSIONS="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" 'https://api.modrinth.com/v2/project/packetevents/version')"
+            PE_FILE="$(jq -c --arg mc "$PAPER" 'first(.[] | select(.version_type == "release" and (.loaders | index("paper") or index("spigot")) and (.game_versions | index($mc))) | .files[] | select(.primary == true)) // empty' <<< "$PE_VERSIONS")"
+            if [[ -z "$PE_FILE" && "$PAPER" == '26.4' ]]; then
+              echo 'No declared PacketEvents 26.4 release; testing the 26.3 dependency experimentally.'
+              PE_FILE="$(jq -c 'first(.[] | select(.version_type == "release" and (.loaders | index("paper") or index("spigot")) and (.game_versions | index("26.3"))) | .files[] | select(.primary == true)) // empty' <<< "$PE_VERSIONS")"
+            fi
+            test -n "$PE_FILE"
+            jq '{filename, hashes, url}' <<< "$PE_FILE" | tee smoke-server/packetevents-build.json
+            curl --fail --location --retry 3 "$(jq -er '.url' <<< "$PE_FILE")" -o smoke-server/plugins/packetevents.jar
+            printf '%s  %s\n' "$(jq -er '.hashes.sha512' <<< "$PE_FILE")" smoke-server/plugins/packetevents.jar | sha512sum --check
+          fi
           sha256sum smoke-server/paper.jar smoke-server/plugins/*.jar | tee smoke-server/input-sha256.txt
       - name: Start isolated server and verify Doctor
         env:
@@ -134,4 +148,5 @@ jobs:
             smoke-server/logs/latest.log
             smoke-server/input-sha256.txt
             smoke-server/paper-build.json
+            smoke-server/packetevents-build.json
           if-no-files-found: warn

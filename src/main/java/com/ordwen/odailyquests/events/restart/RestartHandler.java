@@ -22,8 +22,12 @@ public class RestartHandler {
     public void registerSubClasses() {
         plugin.getServer().getPluginManager().registerEvents(new RestartCommandListener(plugin), plugin);
 
-        if (plugin.getServer().getPluginManager().getPlugin("UltimateAutoRestart") != null) {
-            plugin.getServer().getPluginManager().registerEvents(new UARListener(plugin), plugin);
+        if (plugin.getServer().getPluginManager().isPluginEnabled("UltimateAutoRestart")) {
+            try {
+                plugin.getServer().getPluginManager().registerEvents(new UARListener(plugin), plugin);
+            } catch (RuntimeException | LinkageError ex) {
+                PluginLogger.warn("Cannot hook into UltimateAutoRestart: " + ex);
+            }
         }
     }
 }
