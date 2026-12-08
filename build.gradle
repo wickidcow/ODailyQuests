@@ -125,7 +125,8 @@ dependencies {
 
     /* protection */
     compileOnly 'com.sk89q.worldguard:worldguard-bukkit:7.0.21'
-    compileOnly 'com.palmergames.bukkit.towny:towny:0.103.3.0'
+    // GlareMasters did not resolve this release; use the official documented JitPack coordinate.
+    compileOnly('com.github.TownyAdvanced:Towny:0.103.3.0') { transitive = false }
 
     /* PlotSquared API pinned directly so its BOM cannot force an obsolete Paper API. */
     compileOnly "com.intellectualsites.plotsquared:plotsquared-core:7.6.1"
@@ -153,6 +154,31 @@ dependencies {
         }
     }
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// Compile against modern optional APIs with Java 25, without raising emitted bytecode.
+configurations.named('compileClasspath') {
+    attributes.attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25)
+    resolutionStrategy.force("io.papermc.paper:paper-api:${paperApiVersion}")
+}
+configurations.named('testCompileClasspath') {
+    attributes.attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25)
+}
+
+// Ensure that a newer transitive plugin API cannot silently invalidate the older Paper compile jobs.
+tasks.named('compileJava') {
+    doFirst {
+        def api = configurations.compileClasspath.resolvedConfiguration.resolvedArtifacts.find {
+            it.moduleVersion.id.group == 'io.papermc.paper' && it.name == 'paper-api'
+        }
+        if (api == null) throw new GradleException("Paper API missing from compile classpath")
+        def actual = api.moduleVersion.id.version
+        def expected = paperApiVersion.endsWith('+') ? paperApiVersion.substring(0, paperApiVersion.length() - 1) : paperApiVersion
+        if (paperApiVersion.endsWith('+') ? !actual.startsWith(expected) : actual != expected) {
+            throw new GradleException("Paper API target mismatch: expected ${paperApiVersion}, resolved ${actual}")
+        }
+        println "Verified compile Paper API: ${actual}"
+    }
 }
 
 def buildJavaVersion = 25

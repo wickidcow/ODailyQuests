@@ -26,3 +26,7 @@ Candidate changes on PR #14 are not assertions of runtime compatibility. Compile
 - Reflection/optional-provider integrations (including Slimefun, Pylon/Rebar, mcMMO, ValhallaMMO, PyroFishingPro, BetterHorses and Jobs): no hard dependency pin to bump. Check actual provider API behavior with the current runtime plugin. ExcellentCrates 7.3 additionally needs the NightCore/PacketEvents test stack; those dependencies remain optional for ODailyQuests itself.
 - Doctor lists all enabled declared soft dependencies with version numbers. Presence is not proof that every event and integration works.
 - Runtime testing remains required on actual 26.4 and on older supported server builds, including no-provider startup, connected-player progression, and storage upgrade tests. Official provider Folia/26.4 support must not be inferred from compilation.
+
+### First CI findings
+
+WorldGuard 7.0.21 exposes Java 25 API variants. Set the compile classpath (not the bytecode output or shaded runtime) to Java 25 and force/check the requested Paper API so that the older-version CI jobs cannot silently resolve a newer transitive Paper API. Towny 0.103.3.0 was not available at the existing GlareMasters coordinate during the build; try the author's documented JitPack coordinate (https://github.com/TownyAdvanced/Towny/wiki/TownyAPI). These corrections remain subject to CI.
