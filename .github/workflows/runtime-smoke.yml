@@ -1,0 +1,121 @@
+name: Isolated Paper runtime smoke
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'src/**'
+      - 'build.gradle'
+      - 'gradle/**'
+      - 'ci/paper_smoke.py'
+      - '.github/workflows/runtime-smoke.yml'
+  pull_request:
+    branches: ['**']
+    paths:
+      - 'src/**'
+      - 'build.gradle'
+      - 'gradle/**'
+      - 'ci/paper_smoke.py'
+      - '.github/workflows/runtime-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      - run: chmod +x ./gradlew && ./gradlew clean shadowJar --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v7
+        with:
+          name: smoke-plugin
+          path: build/libs/ODailyQuests-3.0.15.jar
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    name: Paper ${{ matrix.paper }} / crates ${{ matrix.crates }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - paper: '26.4-rc-1'
+            crates: 'none'
+            nightcore: 'none'
+          - paper: '26.4-rc-1'
+            crates: '7.3.0'
+            nightcore: '2.16.7'
+          - paper: '26.3'
+            crates: '7.3.0'
+            nightcore: '2.16.7'
+          - paper: '26.3'
+            crates: '7.2.0'
+            nightcore: '2.16.7'
+          - paper: '26.3'
+            crates: '7.1.0'
+            nightcore: '2.16.7'
+          - paper: '1.21.11'
+            crates: '6.6.1'
+            nightcore: '2.11.0'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@v8
+        with:
+          name: smoke-plugin
+          path: smoke-plugin
+      - name: Download official test server and dependencies
+        shell: bash
+        env:
+          PAPER: ${{ matrix.paper }}
+          CRATES: ${{ matrix.crates }}
+          NIGHTCORE: ${{ matrix.nightcore }}
+        run: |
+          set -euo pipefail
+          mkdir -p smoke-server/plugins
+          UA='ODailyQuests-runtime-smoke/1.0 (https://github.com/wickidcow/ODailyQuests)'
+          if [[ "$PAPER" == '26.4-rc-1' ]]; then
+            # Owner-provided official Paper RC build 32. Never represent it as final 26.4.
+            URL='https://fill-data.papermc.io/v1/objects/722352e5d9c1cec83ea70c708a6633af8d16d9e15425dd891f52479c1f6e6c3f/paper-26.4-rc-1-32.jar'
+          else
+            URL="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" "https://fill.papermc.io/v3/projects/paper/versions/$PAPER/builds" | jq -er 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".url)')"
+          fi
+          curl --fail --location --retry 3 -H "User-Agent: $UA" "$URL" -o smoke-server/paper.jar
+          cp smoke-plugin/ODailyQuests-3.0.15.jar smoke-server/plugins/
+          if [[ "$CRATES" != none ]]; then
+            curl --fail --location --retry 3 "https://hangar.papermc.io/api/v1/projects/NightExpress/nightcore/versions/$NIGHTCORE/PAPER/download" -o smoke-server/plugins/nightcore.jar
+            curl --fail --location --retry 3 "https://hangar.papermc.io/api/v1/projects/NightExpress/ExcellentCrates/versions/$CRATES/PAPER/download" -o smoke-server/plugins/ExcellentCrates.jar
+          fi
+          sha256sum smoke-server/paper.jar smoke-server/plugins/*.jar | tee smoke-server/input-sha256.txt
+      - name: Start isolated server and verify Doctor
+        env:
+          CRATES: ${{ matrix.crates }}
+        run: python3 ci/paper_smoke.py smoke-server "$CRATES"
+      - name: Upload evidence (no third-party binaries)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-${{ matrix.paper }}-crates-${{ matrix.crates }}
+          path: |
+            smoke-server/console.log
+            smoke-server/logs/latest.log
+            smoke-server/input-sha256.txt
+          if-no-files-found: warn
