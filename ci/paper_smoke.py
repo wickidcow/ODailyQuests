@@ -68,11 +68,12 @@ def command(value):
 
 try:
     wait_for(lambda line: 'Done (' in line and 'For help' in line, 600)
-    if paper:
-        command("version")
-        wait_for(lambda line: f"MC: {paper})" in line or f"Minecraft {paper}" in line, 30)
+    if paper and not any(line.endswith("Starting minecraft server version " + paper) for line in seen):
+        raise RuntimeError("Server did not report the exact requested Minecraft version: " + paper)
     command("dqadmin doctor")
-    wait_for(lambda line: expected in line, 60)
+    actual = wait_for(lambda line: "ExcellentCrates hook: " in line, 60)
+    if expected not in actual:
+        raise RuntimeError(f"Unexpected ExcellentCrates hook; expected {expected}, got {actual}")
     # Verify the entire Doctor command completes and the process remains alive.
     wait_for(lambda line: "-------------------------------" in line, 20)
     command("version ODailyQuests")

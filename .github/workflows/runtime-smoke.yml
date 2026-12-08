@@ -59,10 +59,10 @@ jobs:
             nightcore: 'none'
           - paper: '26.4'
             crates: '7.3.0'
-            nightcore: '2.16.7'
+            nightcore: '2.17.0'
           - paper: '26.3'
             crates: '7.3.0'
-            nightcore: '2.16.7'
+            nightcore: '2.17.0'
           - paper: '26.3'
             crates: '7.2.0'
             nightcore: '2.16.7'
@@ -107,7 +107,16 @@ jobs:
           printf '%s  %s\n' "$SHA" smoke-server/paper.jar | sha256sum --check
           cp smoke-plugin/ODailyQuests-3.0.15.jar smoke-server/plugins/
           if [[ "$CRATES" != none ]]; then
-            curl --fail --location --retry 3 "https://hangar.papermc.io/api/v1/projects/NightExpress/nightcore/versions/$NIGHTCORE/PAPER/download" -o smoke-server/plugins/nightcore.jar
+            if [[ "$NIGHTCORE" == '2.17.0' ]]; then
+              # 7.3.0 needs the December 6 NightCore release; Hangar can lag Modrinth.
+              NC_FILE="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" 'https://api.modrinth.com/v2/project/Y4NRwMW5/version' | jq -cer --arg v "$NIGHTCORE" 'first(.[] | select(.version_number == $v) | .files[] | select(.primary == true))')"
+              NC_URL="$(jq -er '.url' <<< "$NC_FILE")"
+              NC_SHA="$(jq -er '.hashes.sha512' <<< "$NC_FILE")"
+              curl --fail --location --retry 3 "$NC_URL" -o smoke-server/plugins/nightcore.jar
+              printf '%s  %s\n' "$NC_SHA" smoke-server/plugins/nightcore.jar | sha512sum --check
+            else
+              curl --fail --location --retry 3 "https://hangar.papermc.io/api/v1/projects/NightExpress/nightcore/versions/$NIGHTCORE/PAPER/download" -o smoke-server/plugins/nightcore.jar
+            fi
             curl --fail --location --retry 3 "https://hangar.papermc.io/api/v1/projects/NightExpress/ExcellentCrates/versions/$CRATES/PAPER/download" -o smoke-server/plugins/ExcellentCrates.jar
           fi
           sha256sum smoke-server/paper.jar smoke-server/plugins/*.jar | tee smoke-server/input-sha256.txt
