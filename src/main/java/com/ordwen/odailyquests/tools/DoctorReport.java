@@ -1,6 +1,7 @@
 package com.ordwen.odailyquests.tools;
 
 import com.ordwen.odailyquests.ODailyQuests;
+import com.ordwen.odailyquests.events.listeners.crate.CrateOpenListener;
 import com.ordwen.odailyquests.quests.categories.CategoriesLoader;
 import com.ordwen.odailyquests.quests.features.DefaultQuestPacks;
 import com.ordwen.odailyquests.quests.features.StreakService;
@@ -50,6 +51,7 @@ public final class DoctorReport {
         line(sender, "Community quests", Boolean.toString(cfg.getBoolean("community_quests.enabled", false)));
         line(sender, "Reroll cost", Boolean.toString(cfg.getBoolean("reroll_cost.enabled", false)));
         line(sender, "Integrations", String.join(", ", enabledIntegrations()));
+        line(sender, "ExcellentCrates hook", CrateOpenListener.status());
         if (sender instanceof org.bukkit.entity.Player player) {
             line(sender, "Your streak", Integer.toString(StreakService.getStreak(player.getUniqueId())));
         }
@@ -87,7 +89,7 @@ public final class DoctorReport {
                 "Vault", "PlaceholderAPI", "Citizens", "FancyNpcs", "MythicMobs", "EliteMobs",
                 "ItemsAdder", "Oraxen", "Nexo", "Towny", "Slimefun", "Pylon", "Rebar",
                 "PyroFishingPro", "ValhallaMMO", "mcMMO", "MMOItems", "MMOCore",
-                "EvenMoreFish", "CustomFishing"
+                "EvenMoreFish", "CustomFishing", "ExcellentCrates"
         };
         List<String> enabled = new ArrayList<>();
         for (String name : names) {

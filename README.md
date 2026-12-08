@@ -4,9 +4,9 @@
 
 The project was **originally created by Ordwen and the original ODailyQuests contributors**. Their work established the foundation this project continues to build on, and that contribution will always be credited here.
 
-**ODailyQuests 3.0.14** uses **Paper 26.3 as the primary API target**, retains **Minecraft 1.21.11+ compatibility**, emits **Java 21 bytecode**, and is built/tested with a **Java 25** toolchain.
+**ODailyQuests 3.0.15** uses **Paper 26.4 as the primary API target**, retains **Minecraft 1.21.11+ compatibility**, emits **Java 21 bytecode**, and is built/tested with a **Java 25** toolchain.
 
-[![Release](https://img.shields.io/badge/Release-v3.0.14-2ea44f?logo=github)](https://github.com/wickidcow/ODailyQuests/releases/tag/v3.0.14)
+[![Release](https://img.shields.io/badge/Release-v3.0.15-2ea44f?logo=github)](https://github.com/wickidcow/ODailyQuests/releases/tag/v3.0.15)
 [![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11%2B-62b47a)](https://github.com/wickidcow/ODailyQuests/releases)
 [![Java](https://img.shields.io/badge/Java-21%20bytecode-orange?logo=openjdk)](https://github.com/wickidcow/ODailyQuests)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
@@ -275,6 +275,10 @@ Failed rerolls do not consume configured reroll costs. The administrator bypass 
 
 ---
 
+## ExcellentCrates (optional)
+
+`CRATE_OPEN` uses the legacy v6 open event or the v7 pipeline execution callback. An optional `required` string or list matches crate IDs or existing display names (case-insensitive); omit it for any crate. On v7 the selected batch count is used once per completed pipeline, not once per reward. Cancelled/aborted pipelines never reach the callback. Check `/dqadmin doctor` for hook registration status. ExcellentCrates itself must support your server platform; upstream does not support Folia.
+
 # 🖥️ Placeholders
 
 Maintained placeholders include:
@@ -351,7 +355,7 @@ Folia compatibility is treated as a threading/scheduling concern, not just a met
 Release asset:
 
 ```text
-ODailyQuests3.0.5-Spigot-1.21.11+.jar
+ODailyQuests3.0.15.jar
 ```
 
 The GitHub release ships the plugin as a **raw JAR** — no unnecessary extraction step.

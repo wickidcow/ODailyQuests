@@ -7,11 +7,11 @@ plugins {
 }
 
 group = 'com.ordwen'
-version = "3.0.14"
+version = "3.0.15"
 
 // Build against the newest supported Paper API by default while allowing CI
 // to compile the same source against older supported APIs.
-def defaultPaperApiVersion = '26.3.build.+'
+def defaultPaperApiVersion = '26.4.build.+'
 def paperApiVersion = providers.gradleProperty('paperApiVersion').orElse(defaultPaperApiVersion).get()
 
 def ciVersion = System.getenv("ORG_GRADLE_PROJECT_version")
@@ -59,7 +59,7 @@ dependencies {
     compileOnly 'org.xerial:sqlite-jdbc:3.53.0.0'
     compileOnly 'com.h2database:h2:2.4.240'
 
-    /* Paper 26.3 is the primary API target; plugin.yml keeps 1.21.11 as the support floor. */
+    /* Paper 26.4 is the primary API target; plugin.yml keeps 1.21.11 as the support floor. */
     compileOnly("io.papermc.paper:paper-api:${paperApiVersion}") {
         attributes {
             // Paper 26.x publishes Java 25 API variants. Resolve those with the

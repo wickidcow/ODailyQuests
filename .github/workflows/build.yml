@@ -56,6 +56,8 @@ jobs:
             "com/ordwen/odailyquests/events/listeners/integrations/PylonInventoryGainEvent.class"
             "com/ordwen/odailyquests/events/listeners/integrations/PylonInventoryGainListener.class"
             "com/ordwen/odailyquests/events/listeners/item/PaperItemCraftedListener.class"
+            "com/ordwen/odailyquests/events/listeners/crate/CrateOpenListener.class"
+            "com/ordwen/odailyquests/events/listeners/crate/CrateQuestProgressEvent.class"
             "quests/easy.yml"
             "quests/medium.yml"
             "quests/hard.yml"
