@@ -30,7 +30,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          cache-disabled: true
+          cache-read-only: ${{ github.ref_name != github.event.repository.default_branch }}
       - name: Test and build JAR
         run: chmod +x ./gradlew && ./gradlew clean test shadowJar --no-daemon --stacktrace
       - name: Verify packaged runtime contents

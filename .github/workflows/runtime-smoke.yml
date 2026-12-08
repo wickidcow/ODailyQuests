@@ -37,7 +37,7 @@ jobs:
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v6
         with:
-          cache-disabled: true
+          cache-read-only: ${{ github.ref_name != github.event.repository.default_branch }}
       - run: chmod +x ./gradlew && ./gradlew clean shadowJar --no-daemon --stacktrace
       - uses: actions/upload-artifact@v7
         with:
@@ -54,10 +54,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - paper: '26.4-rc-1'
+          - paper: '26.4'
             crates: 'none'
             nightcore: 'none'
-          - paper: '26.4-rc-1'
+          - paper: '26.4'
             crates: '7.3.0'
             nightcore: '2.16.7'
           - paper: '26.3'
@@ -92,13 +92,19 @@ jobs:
           set -euo pipefail
           mkdir -p smoke-server/plugins
           UA='ODailyQuests-runtime-smoke/1.0 (https://github.com/wickidcow/ODailyQuests)'
-          if [[ "$PAPER" == '26.4-rc-1' ]]; then
-            # Owner-provided official Paper RC build 32. Never represent it as final 26.4.
-            URL='https://fill-data.papermc.io/v1/objects/722352e5d9c1cec83ea70c708a6633af8d16d9e15425dd891f52479c1f6e6c3f/paper-26.4-rc-1-32.jar'
-          else
-            URL="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" "https://fill.papermc.io/v3/projects/paper/versions/$PAPER/builds" | jq -er 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".url)')"
+          # Test the requested Minecraft version, never substitute a different release.
+          BUILDS="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" "https://fill.papermc.io/v3/projects/paper/versions/$PAPER/builds")"
+          BUILD="$(jq -c 'first(.[] | select(.channel == "STABLE")) // empty' <<< "$BUILDS")"
+          if [[ -z "$BUILD" && "$PAPER" == '26.4' ]]; then
+            # Only permit an experimental 26.4 build in this isolated test, not in production.
+            BUILD="$(jq -c 'first(.[] | select(.channel == "ALPHA" or .channel == "BETA")) // empty' <<< "$BUILDS")"
           fi
+          test -n "$BUILD"
+          URL="$(jq -er '.downloads."server:default".url' <<< "$BUILD")"
+          SHA="$(jq -er '.downloads."server:default".checksums.sha256' <<< "$BUILD")"
+          jq '{id, number, channel, downloads: {"server:default": .downloads."server:default"}}' <<< "$BUILD" | tee smoke-server/paper-build.json
           curl --fail --location --retry 3 -H "User-Agent: $UA" "$URL" -o smoke-server/paper.jar
+          printf '%s  %s\n' "$SHA" smoke-server/paper.jar | sha256sum --check
           cp smoke-plugin/ODailyQuests-3.0.15.jar smoke-server/plugins/
           if [[ "$CRATES" != none ]]; then
             curl --fail --location --retry 3 "https://hangar.papermc.io/api/v1/projects/NightExpress/nightcore/versions/$NIGHTCORE/PAPER/download" -o smoke-server/plugins/nightcore.jar
@@ -108,7 +114,7 @@ jobs:
       - name: Start isolated server and verify Doctor
         env:
           CRATES: ${{ matrix.crates }}
-        run: python3 ci/paper_smoke.py smoke-server "$CRATES"
+        run: python3 ci/paper_smoke.py smoke-server "$CRATES" "${{ matrix.paper }}"
       - name: Upload evidence (no third-party binaries)
         if: always()
         uses: actions/upload-artifact@v7
@@ -118,4 +124,5 @@ jobs:
             smoke-server/console.log
             smoke-server/logs/latest.log
             smoke-server/input-sha256.txt
+            smoke-server/paper-build.json
           if-no-files-found: warn

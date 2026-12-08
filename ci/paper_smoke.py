@@ -9,6 +9,7 @@ import time
 
 root = pathlib.Path(sys.argv[1]).resolve()
 crates = sys.argv[2]
+paper = sys.argv[3] if len(sys.argv) > 3 else None
 (root / "eula.txt").write_text("eula=true\n")
 (root / "server.properties").write_text(
     "server-ip=127.0.0.1\nserver-port=25575\n"
@@ -67,6 +68,9 @@ def command(value):
 
 try:
     wait_for(lambda line: 'Done (' in line and 'For help' in line, 600)
+    if paper:
+        command("version")
+        wait_for(lambda line: f"MC: {paper})" in line or f"Minecraft {paper}" in line, 30)
     command("dqadmin doctor")
     wait_for(lambda line: expected in line, 60)
     # Verify the entire Doctor command completes and the process remains alive.
