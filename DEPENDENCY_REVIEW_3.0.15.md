@@ -34,3 +34,7 @@ WorldGuard 7.0.21 exposes Java 25 API variants. Set the compile classpath (not t
 ### Follow-up dependency resolution
 
 The first full candidate build could not resolve FancyNpcs 2.12.1, CustomCrops 3.6.59, or CustomFishing 2.3.28 at the documented Maven repositories. Use the upstream documented developer API pins instead: FancyNpcs 2.9.2 (https://fancyinnovations.com/docs/minecraft-plugins/fancynpcs/api/getting-started), CustomCrops 3.6.40 (https://github.com/Xiao-MoMi/Custom-Crops#-customcrops-api), CustomFishing 2.3.7 (https://github.com/Xiao-MoMi/Custom-Fishing#-customfishing-api). Those are compile-only candidates, not a ceiling on installed plugin versions, and require passing CI. The earlier table records the attempted plugin-release versions, not final pins.
+
+### Towny compiler correction
+
+CI on 4cb375c resolved the three documented developer API artifacts. All four Paper targets then failed solely on missing Towny classes: the JitPack root resolved a multi-module parent rather than the Towny API JAR. Revert only Towny to the previously used public 0.100.3.1 compile pin. Upstream 0.103.3.0 source still exposes `PlayerCacheUtil.getCachePermission(Player, Location, Material, ActionType)`; that source check is not a runtime compatibility result. Retain the existing protection hook without weakening permission checks. Newer Towny runtime compatibility remains unverified.

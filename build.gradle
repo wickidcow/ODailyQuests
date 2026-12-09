@@ -125,8 +125,8 @@ dependencies {
 
     /* protection */
     compileOnly 'com.sk89q.worldguard:worldguard-bukkit:7.0.21'
-    // GlareMasters did not resolve this release; use the official documented JitPack coordinate.
-    compileOnly('com.github.TownyAdvanced:Towny:0.103.3.0') { transitive = false }
+    // Retain the previously published API JAR. The newer JitPack root is a multi-module parent, not the Towny classes.
+    compileOnly 'com.palmergames.bukkit.towny:towny:0.100.3.1'
 
     /* PlotSquared API pinned directly so its BOM cannot force an obsolete Paper API. */
     compileOnly "com.intellectualsites.plotsquared:plotsquared-core:7.6.1"
