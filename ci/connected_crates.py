@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import uuid
 
 source = pathlib.Path(sys.argv[1]).resolve()
 root = pathlib.Path(sys.argv[2]).resolve()
@@ -73,12 +74,16 @@ target = root / settings[0].relative_to(source)
 target.parent.mkdir(parents=True, exist_ok=True)
 target.write_text("max_batch_size: 20\ntrigger_in_fast_mode_only: true\nfast_mode_show_selection: false\n")
 (root / "eula.txt").write_text("eula=true\n")
+# Keep the offline server loopback-only AND whitelist only the disposable client.
+# Match Java UUID.nameUUIDFromBytes("OfflinePlayer:" + name).
+offline_id = str(uuid.UUID(bytes=hashlib.md5(("OfflinePlayer:" + PLAYER).encode()).digest(), version=3))
+(root / "whitelist.json").write_text(json.dumps([{"uuid": offline_id, "name": PLAYER}]) + "\n")
 with socket.socket() as sock:
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
 (root / "server.properties").write_text(
     f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\n"
-    "enforce-secure-profile=false\nlevel-type=minecraft:flat\ngenerate-structures=false\n"
+    "white-list=true\nenforce-whitelist=true\nenforce-secure-profile=false\nlevel-type=minecraft:flat\ngenerate-structures=false\n"
     "max-players=1\nspawn-protection=0\nview-distance=2\nsimulation-distance=2\n"
     "pause-when-empty-seconds=-1\nenable-rcon=false\nenable-query=false\n"
 )
@@ -106,6 +111,11 @@ with server_path.open("wb") as sout, client_path.open("wb") as cout:
     finally:
         terminate(client)
         terminate(server)
+        # Preserve logs as artifacts and expose useful diagnostics even on early failure.
+        print('--- connected server console (tail) ---', flush=True)
+        print('\n'.join(log(server_path).splitlines()[-100:]), flush=True)
+        print('--- connected client console ---', flush=True)
+        print(log(client_path), flush=True)
 s, c = log(server_path), log(client_path)
 for name, progress in CASES.items():
     require(s.count(f"ODQ_CRATE_CASE {name} PASS advancement={progress} ") == 1,

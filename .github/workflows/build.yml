@@ -32,7 +32,21 @@ jobs:
         with:
           cache-read-only: ${{ github.ref_name != github.event.repository.default_branch }}
       - name: Test and build JAR
-        run: chmod +x ./gradlew && ./gradlew clean test shadowJar --no-daemon --stacktrace
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          for attempt in 1 2 3; do
+            if ./gradlew clean test shadowJar --no-daemon --stacktrace 2>&1 | tee gradle-build.log; then
+              exit 0
+            fi
+            # Retry only an explicitly rate-limited dependency resolution, never a test failure.
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'Received status code 429|HTTP 429' gradle-build.log || ! grep -Eq 'Could not resolve|Could not GET|Could not HEAD' gradle-build.log || grep -Eq 'There were failing tests|Compilation failed' gradle-build.log; then
+              exit 1
+            fi
+            echo "Dependency host rate limited attempt $attempt; retrying with backoff."
+            sleep "$((30 * attempt))"
+          done
       - name: Verify packaged runtime contents
         shell: bash
         run: |
