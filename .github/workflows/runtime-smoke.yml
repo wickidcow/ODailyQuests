@@ -1,0 +1,176 @@
+name: Isolated Paper runtime smoke
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'src/**'
+      - 'build.gradle'
+      - 'gradle/**'
+      - 'ci/**'
+      - '.github/workflows/runtime-smoke.yml'
+  pull_request:
+    branches: ['**']
+    paths:
+      - 'src/**'
+      - 'build.gradle'
+      - 'gradle/**'
+      - 'ci/**'
+      - '.github/workflows/runtime-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref_name != github.event.repository.default_branch }}
+      - run: chmod +x ./gradlew && ./gradlew clean shadowJar --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v7
+        with:
+          name: smoke-plugin
+          path: build/libs/ODailyQuests-3.0.15.jar
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    name: Paper ${{ matrix.paper }} / crates ${{ matrix.crates }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - paper: '26.4'
+            crates: 'none'
+            nightcore: 'none'
+          - paper: '26.4'
+            crates: '7.3.0'
+            nightcore: '2.17.0'
+          - paper: '26.3'
+            crates: '7.3.0'
+            nightcore: '2.17.0'
+          - paper: '26.3'
+            crates: '7.2.0'
+            nightcore: '2.16.7'
+          - paper: '26.3'
+            crates: '7.1.0'
+            nightcore: '2.16.7'
+          - paper: '1.21.11'
+            crates: '6.6.1'
+            nightcore: '2.11.0'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@v8
+        with:
+          name: smoke-plugin
+          path: smoke-plugin
+      - name: Download official test server and dependencies
+        shell: bash
+        env:
+          PAPER: ${{ matrix.paper }}
+          CRATES: ${{ matrix.crates }}
+          NIGHTCORE: ${{ matrix.nightcore }}
+        run: |
+          set -euo pipefail
+          mkdir -p smoke-server/plugins
+          UA='ODailyQuests-runtime-smoke/1.0 (https://github.com/wickidcow/ODailyQuests)'
+          # Test the requested Minecraft version, never substitute a different release.
+          BUILDS="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" "https://fill.papermc.io/v3/projects/paper/versions/$PAPER/builds")"
+          BUILD="$(jq -c 'first(.[] | select(.channel == "STABLE")) // empty' <<< "$BUILDS")"
+          if [[ -z "$BUILD" && "$PAPER" == '26.4' ]]; then
+            # Only permit an experimental 26.4 build in this isolated test, not in production.
+            BUILD="$(jq -c 'first(.[] | select(.channel == "ALPHA" or .channel == "BETA")) // empty' <<< "$BUILDS")"
+          fi
+          test -n "$BUILD"
+          URL="$(jq -er '.downloads."server:default".url' <<< "$BUILD")"
+          SHA="$(jq -er '.downloads."server:default".checksums.sha256' <<< "$BUILD")"
+          jq '{id, number, channel, downloads: {"server:default": .downloads."server:default"}}' <<< "$BUILD" | tee smoke-server/paper-build.json
+          curl --fail --location --retry 3 -H "User-Agent: $UA" "$URL" -o smoke-server/paper.jar
+          printf '%s  %s\n' "$SHA" smoke-server/paper.jar | sha256sum --check
+          cp smoke-plugin/ODailyQuests-3.0.15.jar smoke-server/plugins/
+          if [[ "$CRATES" != none ]]; then
+            if [[ "$NIGHTCORE" == '2.17.0' ]]; then
+              # 7.3.0 needs the December 6 NightCore release; Hangar can lag Modrinth.
+              NC_FILE="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" 'https://api.modrinth.com/v2/project/Y4NRwMW5/version' | jq -cer --arg v "$NIGHTCORE" 'first(.[] | select(.version_number == $v) | .files[] | select(.primary == true))')"
+              NC_URL="$(jq -er '.url' <<< "$NC_FILE")"
+              NC_SHA="$(jq -er '.hashes.sha512' <<< "$NC_FILE")"
+              curl --fail --location --retry 3 "$NC_URL" -o smoke-server/plugins/nightcore.jar
+              printf '%s  %s\n' "$NC_SHA" smoke-server/plugins/nightcore.jar | sha512sum --check
+            else
+              curl --fail --location --retry 3 "https://hangar.papermc.io/api/v1/projects/NightExpress/nightcore/versions/$NIGHTCORE/PAPER/download" -o smoke-server/plugins/nightcore.jar
+            fi
+            curl --fail --location --retry 3 "https://hangar.papermc.io/api/v1/projects/NightExpress/ExcellentCrates/versions/$CRATES/PAPER/download" -o smoke-server/plugins/ExcellentCrates.jar
+          fi
+          if [[ "$CRATES" == '7.3.0' ]]; then
+            # 7.3 selects the PacketEvents hologram backend. Prefer a release for the exact
+            # server version; if unavailable, explicitly record a 26.3 compatibility experiment.
+            PE_VERSIONS="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" 'https://api.modrinth.com/v2/project/packetevents/version')"
+            PE_FILE="$(jq -c --arg mc "$PAPER" 'first(.[] | select(.version_type == "release" and (.loaders | index("paper") or index("spigot")) and (.game_versions | index($mc))) | .files[] | select(.primary == true)) // empty' <<< "$PE_VERSIONS")"
+            if [[ -z "$PE_FILE" && "$PAPER" == '26.4' ]]; then
+              echo 'No declared PacketEvents 26.4 release; testing the 26.3 dependency experimentally.'
+              PE_FILE="$(jq -c 'first(.[] | select(.version_type == "release" and (.loaders | index("paper") or index("spigot")) and (.game_versions | index("26.3"))) | .files[] | select(.primary == true)) // empty' <<< "$PE_VERSIONS")"
+            fi
+            test -n "$PE_FILE"
+            jq '{filename, hashes, url}' <<< "$PE_FILE" | tee smoke-server/packetevents-build.json
+            curl --fail --location --retry 3 "$(jq -er '.url' <<< "$PE_FILE")" -o smoke-server/plugins/packetevents.jar
+            printf '%s  %s\n' "$(jq -er '.hashes.sha512' <<< "$PE_FILE")" smoke-server/plugins/packetevents.jar | sha512sum --check
+          fi
+          sha256sum smoke-server/paper.jar smoke-server/plugins/*.jar | tee smoke-server/input-sha256.txt
+      - name: Start isolated server and verify Doctor
+        env:
+          CRATES: ${{ matrix.crates }}
+        run: python3 ci/paper_smoke.py smoke-server "$CRATES" "${{ matrix.paper }}"
+      - name: Set up Node for disposable translated wire client
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install pinned wire client
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        working-directory: ci/connected-client
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run connected-player native crate pipelines
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Compile a CI-only plugin using the actual downloaded provider and server classes.
+          CP="$(find smoke-server -type f -name '*.jar' -printf '%p:' | sed 's/:$//')"
+          mkdir -p crate-probe-classes
+          javac --release 21 -cp "$CP" -d crate-probe-classes ci/CrateRuntimeProbe.java
+          cp ci/crate-probe-plugin.yml crate-probe-classes/plugin.yml
+          jar --create --file crate-runtime-probe.jar -C crate-probe-classes .
+          python3 ci/connected_crates.py smoke-server connected-crates crate-runtime-probe.jar
+      - name: Upload evidence (no third-party binaries)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-${{ matrix.paper }}-crates-${{ matrix.crates }}
+          path: |
+            smoke-server/console.log
+            smoke-server/logs/latest.log
+            smoke-server/input-sha256.txt
+            smoke-server/paper-build.json
+            smoke-server/packetevents-build.json
+            connected-crates/server.console.log
+            connected-crates/client.console.log
+            connected-crates/receipt.json
+          if-no-files-found: warn

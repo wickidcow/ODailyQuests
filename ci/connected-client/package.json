@@ -1,0 +1,9 @@
+{
+  "name": "slimefun-native-live-monitor-clients",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline clients for disposable local Folia integration tests",
+  "dependencies": {
+    "minecraft-protocol": "1.68.0"
+  }
+}

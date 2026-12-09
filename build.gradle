@@ -2,16 +2,16 @@ import org.gradle.api.attributes.java.TargetJvmVersion
 
 plugins {
     id 'java'
-    id 'com.gradleup.shadow' version '9.4.1'
+    id 'com.gradleup.shadow' version '9.6.1'
     id 'maven-publish'
 }
 
 group = 'com.ordwen'
-version = "3.0.14"
+version = "3.0.15"
 
 // Build against the newest supported Paper API by default while allowing CI
 // to compile the same source against older supported APIs.
-def defaultPaperApiVersion = '26.3.build.+'
+def defaultPaperApiVersion = '26.4.build.+'
 def paperApiVersion = providers.gradleProperty('paperApiVersion').orElse(defaultPaperApiVersion).get()
 
 def ciVersion = System.getenv("ORG_GRADLE_PROJECT_version")
@@ -53,13 +53,21 @@ repositories {
     maven { url = 'https://jitpack.io' }
 }
 
-dependencies {
-    /* database management */
-    compileOnly 'com.zaxxer:HikariCP:7.0.2'
-    compileOnly 'org.xerial:sqlite-jdbc:3.53.0.0'
-    compileOnly 'com.h2database:h2:2.4.240'
+// Isolated legacy drivers for read/upgrade regression tests, never packaged.
+configurations {
+    legacySqlite
+    legacyH2
+}
 
-    /* Paper 26.3 is the primary API target; plugin.yml keeps 1.21.11 as the support floor. */
+dependencies {
+    legacySqlite('org.xerial:sqlite-jdbc:3.53.0.0') { transitive = false }
+    legacyH2('com.h2database:h2:2.4.240') { transitive = false }
+    /* database management */
+    compileOnly 'com.zaxxer:HikariCP:7.1.0'
+    compileOnly 'org.xerial:sqlite-jdbc:3.54.1.0'
+    compileOnly 'com.h2database:h2:2.5.252'
+
+    /* Paper 26.4 is the primary API target; plugin.yml keeps 1.21.11 as the support floor. */
     compileOnly("io.papermc.paper:paper-api:${paperApiVersion}") {
         attributes {
             // Paper 26.x publishes Java 25 API variants. Resolve those with the
@@ -82,12 +90,12 @@ dependencies {
 
     /* economy & points */
     compileOnly 'com.github.MilkBowl:VaultAPI:1.7.1'
-    compileOnly 'org.black_ixx:playerpoints:3.2.6'
+    compileOnly 'org.black_ixx:playerpoints:3.3.5'
     compileOnly('com.github.Realizedd:TokenManager:3.2.4') { transitive = false }
 
     /* npcs */
     compileOnly('net.citizensnpcs:citizens-main:2.0.42-SNAPSHOT') { exclude group: '*', module: '*' }
-    compileOnly 'de.oliver:FancyNpcs:2.9.0'
+    compileOnly 'de.oliver:FancyNpcs:2.9.2'
 
     /* mobs */
     compileOnly 'io.lumine:Mythic-Dist:5.11.2'
@@ -98,30 +106,31 @@ dependencies {
     compileOnly 'com.bgsoftware:WildStackerAPI:2025.2'
 
     /* guis */
-    compileOnly 'me.clip:placeholderapi:2.11.6'
+    compileOnly 'me.clip:placeholderapi:2.12.3'
 
     /* custom items */
-    compileOnly 'io.th0rgal:oraxen:1.213.0'
+    compileOnly 'io.th0rgal:oraxen:1.221.0'
     compileOnly 'dev.lone:api-itemsadder:4.0.10'
-    compileOnly 'com.nexomc:nexo:1.16.1'
+    compileOnly 'com.nexomc:nexo:1.29.1'
     compileOnly 'net.Indyuce:MMOItems-API:6.10.1-SNAPSHOT'
     compileOnly 'net.Indyuce:MMOCore-API:1.13.1-SNAPSHOT'
     compileOnly 'io.lumine:MythicLib-dist:1.7.1-SNAPSHOT'
-    compileOnly 'net.momirealms:custom-crops:3.6.29'
-    compileOnly 'net.momirealms:custom-fishing:2.3.4'
-    compileOnly 'com.oheers.evenmorefish:even-more-fish-api:2.1.5'
+    compileOnly 'net.momirealms:custom-crops:3.6.40'
+    compileOnly 'net.momirealms:custom-fishing:2.3.7'
+    compileOnly 'com.oheers.evenmorefish:even-more-fish-api:2.5.5'
     compileOnly('me.kryniowesegryderiusz:kgenerators-core:7.3') { exclude group: '*', module: '*' }
 
     /* auto restart */
     compileOnly 'com.github.N0RSKA:UltimateAutoRestartAPI:2023.12'
 
     /* protection */
-    compileOnly 'com.sk89q.worldguard:worldguard-bukkit:7.0.7'
+    compileOnly 'com.sk89q.worldguard:worldguard-bukkit:7.0.21'
+    // Retain the previously published API JAR. The newer JitPack root is a multi-module parent, not the Towny classes.
     compileOnly 'com.palmergames.bukkit.towny:towny:0.100.3.1'
 
     /* PlotSquared API pinned directly so its BOM cannot force an obsolete Paper API. */
-    compileOnly "com.intellectualsites.plotsquared:plotsquared-core:7.5.12"
-    compileOnly("com.intellectualsites.plotsquared:plotsquared-bukkit:7.5.12") {
+    compileOnly "com.intellectualsites.plotsquared:plotsquared-core:7.6.1"
+    compileOnly("com.intellectualsites.plotsquared:plotsquared-bukkit:7.6.1") {
         transitive = false
     }
 
@@ -134,6 +143,9 @@ dependencies {
     compileOnly 'com.willfp:eco:6.76.2'
 
     /* tests */
+    testImplementation 'com.zaxxer:HikariCP:7.1.0'
+    testRuntimeOnly 'org.xerial:sqlite-jdbc:3.54.1.0'
+    testRuntimeOnly 'com.h2database:h2:2.5.252'
     testImplementation platform('org.junit:junit-bom:5.12.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testImplementation("io.papermc.paper:paper-api:${defaultPaperApiVersion}") {
@@ -142,6 +154,31 @@ dependencies {
         }
     }
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// Compile against modern optional APIs with Java 25, without raising emitted bytecode.
+configurations.named('compileClasspath') {
+    attributes.attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25)
+    resolutionStrategy.force("io.papermc.paper:paper-api:${paperApiVersion}")
+}
+configurations.named('testCompileClasspath') {
+    attributes.attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25)
+}
+
+// Ensure that a newer transitive plugin API cannot silently invalidate the older Paper compile jobs.
+tasks.named('compileJava') {
+    doFirst {
+        def api = configurations.compileClasspath.resolvedConfiguration.resolvedArtifacts.find {
+            it.moduleVersion.id.group == 'io.papermc.paper' && it.name == 'paper-api'
+        }
+        if (api == null) throw new GradleException("Paper API missing from compile classpath")
+        def actual = api.moduleVersion.id.version
+        def expected = paperApiVersion.endsWith('+') ? paperApiVersion.substring(0, paperApiVersion.length() - 1) : paperApiVersion
+        if (paperApiVersion.endsWith('+') ? !actual.startsWith(expected) : actual != expected) {
+            throw new GradleException("Paper API target mismatch: expected ${paperApiVersion}, resolved ${actual}")
+        }
+        println "Verified compile Paper API: ${actual}"
+    }
 }
 
 def buildJavaVersion = 25
@@ -160,6 +197,11 @@ tasks.withType(JavaCompile).configureEach {
 tasks.test {
     useJUnitPlatform()
     failFast = false
+    inputs.files(configurations.legacySqlite, configurations.legacyH2)
+    doFirst {
+        systemProperty 'odq.legacy.sqlite', configurations.legacySqlite.singleFile.absolutePath
+        systemProperty 'odq.legacy.h2', configurations.legacyH2.singleFile.absolutePath
+    }
 }
 
 tasks.shadowJar {

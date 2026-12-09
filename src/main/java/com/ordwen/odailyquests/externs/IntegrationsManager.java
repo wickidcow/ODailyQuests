@@ -23,7 +23,8 @@ public class IntegrationsManager {
      */
     public void loadAllDependencies() {
         safeHook("Vault", this::loadVault);
-        safeHook("PlayerPoints/TokenManager", this::loadPointsPlugin);
+        safeHook("TokenManager", TokenManagerHook::setupTokenManager);
+        safeHook("PlayerPoints", PlayerPointsHook::setupPlayerPointsAPI);
         safeHook("PlaceholderAPI", this::loadPAPI);
         safeHook("KGenerators", this::loadKGenerators);
         safeHook("Protection", () -> new Protection().load());
@@ -32,17 +33,9 @@ public class IntegrationsManager {
     private void safeHook(String name, Runnable hook) {
         try {
             hook.run();
-        } catch (Exception err) {
-            PluginLogger.warn("Failed to hook into " + name + ". Is the plugin installed and up to date?");
+        } catch (RuntimeException | LinkageError err) {
+            PluginLogger.warn("Failed to hook into " + name + ". Is the plugin installed and up to date? " + err);
         }
-    }
-
-    /**
-     * Hook - TokenManager / PlayerPoints
-     */
-    private void loadPointsPlugin() {
-        TokenManagerHook.setupTokenManager();
-        PlayerPointsHook.setupPlayerPointsAPI();
     }
 
     /**
