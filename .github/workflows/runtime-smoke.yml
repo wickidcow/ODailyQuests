@@ -138,6 +138,27 @@ jobs:
         env:
           CRATES: ${{ matrix.crates }}
         run: python3 ci/paper_smoke.py smoke-server "$CRATES" "${{ matrix.paper }}"
+      - name: Set up Node for disposable translated wire client
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install pinned wire client
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        working-directory: ci/connected-client
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run connected-player native crate pipelines
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Compile a CI-only plugin using the actual downloaded provider and server classes.
+          CP="$(find smoke-server -type f -name '*.jar' -printf '%p:' | sed 's/:$//')"
+          mkdir -p crate-probe-classes
+          javac --release 21 -cp "$CP" -d crate-probe-classes ci/CrateRuntimeProbe.java
+          cp ci/crate-probe-plugin.yml crate-probe-classes/plugin.yml
+          jar --create --file crate-runtime-probe.jar -C crate-probe-classes .
+          python3 ci/connected_crates.py smoke-server connected-crates crate-runtime-probe.jar
       - name: Upload evidence (no third-party binaries)
         if: always()
         uses: actions/upload-artifact@v7
@@ -149,4 +170,7 @@ jobs:
             smoke-server/input-sha256.txt
             smoke-server/paper-build.json
             smoke-server/packetevents-build.json
+            connected-crates/server.console.log
+            connected-crates/client.console.log
+            connected-crates/receipt.json
           if-no-files-found: warn
