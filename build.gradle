@@ -95,7 +95,7 @@ dependencies {
 
     /* npcs */
     compileOnly('net.citizensnpcs:citizens-main:2.0.42-SNAPSHOT') { exclude group: '*', module: '*' }
-    compileOnly 'de.oliver:FancyNpcs:2.12.1'
+    compileOnly 'de.oliver:FancyNpcs:2.9.2'
 
     /* mobs */
     compileOnly 'io.lumine:Mythic-Dist:5.11.2'
@@ -115,8 +115,8 @@ dependencies {
     compileOnly 'net.Indyuce:MMOItems-API:6.10.1-SNAPSHOT'
     compileOnly 'net.Indyuce:MMOCore-API:1.13.1-SNAPSHOT'
     compileOnly 'io.lumine:MythicLib-dist:1.7.1-SNAPSHOT'
-    compileOnly 'net.momirealms:custom-crops:3.6.59'
-    compileOnly 'net.momirealms:custom-fishing:2.3.28'
+    compileOnly 'net.momirealms:custom-crops:3.6.40'
+    compileOnly 'net.momirealms:custom-fishing:2.3.7'
     compileOnly 'com.oheers.evenmorefish:even-more-fish-api:2.5.5'
     compileOnly('me.kryniowesegryderiusz:kgenerators-core:7.3') { exclude group: '*', module: '*' }
 

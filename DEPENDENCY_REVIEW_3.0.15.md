@@ -30,3 +30,7 @@ Candidate changes on PR #14 are not assertions of runtime compatibility. Compile
 ### First CI findings
 
 WorldGuard 7.0.21 exposes Java 25 API variants. Set the compile classpath (not the bytecode output or shaded runtime) to Java 25 and force/check the requested Paper API so that the older-version CI jobs cannot silently resolve a newer transitive Paper API. Towny 0.103.3.0 was not available at the existing GlareMasters coordinate during the build; try the author's documented JitPack coordinate (https://github.com/TownyAdvanced/Towny/wiki/TownyAPI). These corrections remain subject to CI.
+
+### Follow-up dependency resolution
+
+The first full candidate build could not resolve FancyNpcs 2.12.1, CustomCrops 3.6.59, or CustomFishing 2.3.28 at the documented Maven repositories. Use the upstream documented developer API pins instead: FancyNpcs 2.9.2 (https://fancyinnovations.com/docs/minecraft-plugins/fancynpcs/api/getting-started), CustomCrops 3.6.40 (https://github.com/Xiao-MoMi/Custom-Crops#-customcrops-api), CustomFishing 2.3.7 (https://github.com/Xiao-MoMi/Custom-Fishing#-customfishing-api). Those are compile-only candidates, not a ceiling on installed plugin versions, and require passing CI. The earlier table records the attempted plugin-release versions, not final pins.
