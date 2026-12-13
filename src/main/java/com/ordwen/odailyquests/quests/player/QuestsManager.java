@@ -57,7 +57,7 @@ public class QuestsManager implements Listener {
 
         if (!activeQuests.containsKey(playerName)) {
             Debugger.write("Player " + playerName + " is not in the array.");
-            plugin.getDatabaseManager().loadQuestsForPlayer(playerName);
+            plugin.getDatabaseManager().loadQuestsForPlayer(player);
         } else {
             Debugger.write("Player " + playerName + " is already in the array.");
             PluginLogger.warn(playerName + " detected into the array. This is not supposed to happen!");
@@ -73,6 +73,8 @@ public class QuestsManager implements Listener {
         final Player player = event.getPlayer();
         final String playerName = player.getName();
         final String playerUUID = player.getUniqueId().toString();
+        // Fence all scheduled work from this login before saving its state.
+        plugin.getDatabaseManager().cancelPendingLoad(player.getUniqueId());
         final PlayerQuests playerQuests = activeQuests.get(playerName);
 
         if (playerQuests == null) {
@@ -82,7 +84,7 @@ public class QuestsManager implements Listener {
         }
 
         plugin.getDatabaseManager().saveProgressionForPlayer(playerName, playerUUID, playerQuests);
-        activeQuests.remove(playerName);
+        activeQuests.remove(playerName, playerQuests);
         Debugger.write("Player " + playerName + " removed from the array.");
     }
 

@@ -70,6 +70,22 @@ New candidate tests must be rerun before merging this additional patch.
 - Only the previously verified SHA `7fb38f9` has completed the full platform
   matrix. Check the new PR head's CI separately before promotion.
 
+## Region-safe login and reconnect hardening (pending CI)
+
+- Per-player generation tickets prevent old asynchronous login callbacks from
+  overwriting newer player sessions after logout, reconnect or reload.
+- YAML and SQL database reads now use the ordered persistence queue; the
+  configured SQL delay is scheduled on the player's entity scheduler before
+  enqueuing. Bukkit player access, quest selection and UI notifications occur
+  only in the player's owning region callback.
+- SQL errors do not reset player progression; malformed progression.yml blocks
+  loading rather than silently replacing player records.
+- New JUnit tests verify session invalidation, SQLite player/quest/category
+  data reads, YAML snapshot copies and rejecting corrupted YAML.
+- **These changes are candidates until the new PR head passes CI.** A
+  connected multi-region Folia player test and rapid-reconnect/restart
+  on actual test copies are still required for production certification.
+
 ## Owner acceptance checklist
 
 Make a backup of the `plugins/ODailyQuests/` directory. On a separate test

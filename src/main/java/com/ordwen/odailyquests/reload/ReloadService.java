@@ -43,9 +43,12 @@ public class ReloadService {
 
     public void loadConnectedPlayerQuests(boolean sendStatusMessage) {
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (!QuestsManager.getActiveQuests().containsKey(player.getName())) {
-                plugin.getDatabaseManager().loadQuestsForPlayer(player.getName(), sendStatusMessage);
-            }
+            ODailyQuests.morePaperLib.scheduling().entitySpecificScheduler(player).run(() -> {
+                if (player.isOnline()
+                        && !QuestsManager.getActiveQuests().containsKey(player.getName())) {
+                    plugin.getDatabaseManager().loadQuestsForPlayer(player, sendStatusMessage);
+                }
+            }, () -> {});
         }
     }
 
@@ -76,6 +79,9 @@ public class ReloadService {
      */
     public void reload() {
         try {
+            // Any in-flight old loader must not repopulate the quest map after
+            // the reload has captured and reinitialized the player state.
+            plugin.getDatabaseManager().invalidateAllPendingLoads();
             // Saving *after* files/database reload loses unsaved player data.
             // Persist to the old store before replacing its configuration and connection pool.
             if (plugin.getDatabaseManager().isReady()) {

@@ -37,6 +37,26 @@ class LoadProgressionYAMLTest {
     }
 
     @Test
+    void copiesPlayerYamlBeforeTheBackgroundReadReleasesItsLock() {
+        YamlConfiguration original = new YamlConfiguration();
+        original.set("player.timestamp", 1L);
+        original.set("player.recentRerolls", 2);
+        original.set("player.quests.1.category", "tech");
+        original.set("player.quests.1.progression", 3);
+
+        var copied = LoadProgressionYAML.copyPlayerSection(
+                original.getConfigurationSection("player"));
+        original.set("player.quests.1.progression", 99);
+        original.set("player.recentRerolls", 6);
+
+        assertEquals(2, copied.getInt("recentRerolls"));
+        assertEquals(3, copied.getInt("quests.1.progression"));
+        assertEquals("tech", copied.getString("quests.1.category"));
+        org.junit.jupiter.api.Assertions.assertNull(
+                LoadProgressionYAML.copyPlayerSection(null));
+    }
+
+    @Test
     void missingOrInvalidRerollsNeverBecomesNegative() {
         YamlConfiguration yaml = new YamlConfiguration();
         ConfigurationSection player = yaml.createSection("player");

@@ -8,7 +8,6 @@ import com.ordwen.odailyquests.quests.player.PlayerQuests;
 import com.ordwen.odailyquests.quests.player.progression.Progression;
 import com.ordwen.odailyquests.quests.player.progression.QuestLoaderUtils;
 import com.ordwen.odailyquests.files.implementations.ProgressionFile;
-import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
@@ -16,6 +15,7 @@ import org.bukkit.entity.Player;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 public class LoadProgressionYAML extends ProgressionLoader {
 
@@ -25,42 +25,46 @@ public class LoadProgressionYAML extends ProgressionLoader {
         this.progressionFile = progressionFile;
     }
 
-    public void loadPlayerQuests(String playerName, Map<String, PlayerQuests> activeQuests, boolean sendStatusMessage) {
-        Debugger.write("Entering loadPlayerQuests (YAML) method for player " + playerName + ".");
+    /**
+     * Called from the ordered progression IO worker. Read only primitive YAML
+     * data here; all Player calls, quest selection and status messages happen
+     * later on this player's entity scheduler.
+     */
+    public void loadPlayerQuests(Player player, String playerName, String playerUuid,
+                                 Map<String, PlayerQuests> activeQuests,
+                                 boolean sendStatusMessage, BooleanSupplier stillCurrent) {
+        if (!stillCurrent.getAsBoolean()) return;
 
-        ODailyQuests.morePaperLib.scheduling().asyncScheduler().run(() -> {
-            Debugger.write("Running async task to load progression of " + playerName + " from YAML file.");
-            final Player player = Bukkit.getPlayer(playerName);
-            if (player == null) {
-                handlePlayerDisconnected(playerName);
-                return;
-            }
+        final ConfigurationSection playerSection;
+        synchronized (progressionFile) {
+            final FileConfiguration config = progressionFile.getConfig();
+            playerSection = copyPlayerSection(config.getConfigurationSection(playerUuid));
+        }
 
-            // The YAML writer serializes updates on the progression IO queue. Take
-            // a stable copy of just this player's subtree to avoid reading a map
-            // while another player is being saved in the same progression.yml.
-            final ConfigurationSection playerSection;
-            synchronized (progressionFile) {
-                final FileConfiguration config = progressionFile.getConfig();
-                final ConfigurationSection live = config.getConfigurationSection(player.getUniqueId().toString());
-                if (live == null) {
-                    playerSection = null;
-                } else {
-                    org.bukkit.configuration.file.YamlConfiguration snapshot = new org.bukkit.configuration.file.YamlConfiguration();
-                    for (String key : live.getKeys(true)) {
-                        if (!live.isConfigurationSection(key)) snapshot.set(key, live.get(key));
-                    }
-                    playerSection = snapshot;
-                }
-            }
+        ODailyQuests.morePaperLib.scheduling().entitySpecificScheduler(player).run(() -> {
+            if (!ODailyQuests.INSTANCE.isEnabled()
+                    || !player.isOnline()
+                    || !stillCurrent.getAsBoolean()
+                    || activeQuests.containsKey(playerName)) return;
 
             if (playerSection == null) {
                 handleNewPlayer(playerName, activeQuests);
-                return;
+            } else {
+                loadExistingPlayerData(playerName, activeQuests, player,
+                        playerSection, sendStatusMessage);
             }
+        }, () -> handlePlayerDisconnected(playerName));
+    }
 
-            loadExistingPlayerData(playerName, activeQuests, player, playerSection, sendStatusMessage);
-        });
+    /** Copies stored primitive fields before releasing the YAML file monitor. */
+    static ConfigurationSection copyPlayerSection(ConfigurationSection live) {
+        if (live == null) return null;
+        org.bukkit.configuration.file.YamlConfiguration snapshot =
+                new org.bukkit.configuration.file.YamlConfiguration();
+        for (String key : live.getKeys(true)) {
+            if (!live.isConfigurationSection(key)) snapshot.set(key, live.get(key));
+        }
+        return snapshot;
     }
 
     private void loadExistingPlayerData(

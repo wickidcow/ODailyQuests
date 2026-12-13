@@ -289,6 +289,7 @@ public final class ODailyQuests extends JavaPlugin {
      */
     @Override
     public void onDisable() {
+        if (databaseManager != null) databaseManager.invalidateAllPendingLoads();
         if (restartHandler != null) restartHandler.setServerStopping();
         if (timerTask != null) {
             timerTask.stop();

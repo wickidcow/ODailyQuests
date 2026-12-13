@@ -28,6 +28,18 @@
   files and connection pools. Keep live assignments if a flush fails.
 - Add regression tests for immutable snapshots, write ordering/error reporting,
   and YAML save/load round-trips without changing existing progression schema.
+- Fence delayed player loads with per-login session tickets; invalidate them
+  on logout, explicit reload, and plugin shutdown so an old login cannot
+  restore an assignment after a rapid reconnect.
+- Run YAML/SQL reads on the ordered progression IO worker and apply
+  Player, permission, quest-selection and GUI state only through the
+  player's entity scheduler (Paper/Folia-compatible ownership).
+- Preserve the configured SQL load delay without detached database tasks.
+- Fail closed on SQL read errors rather than creating a new zero-progress
+  assignment; reject malformed progression.yml instead of interpreting it
+  as an empty player database.
+- Add tests for login-session fencing, SQLite row/category round trips,
+  malformed progression files, and stable YAML player snapshots.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

@@ -2,6 +2,7 @@ package com.ordwen.odailyquests.quests.player.progression.storage;
 
 import com.ordwen.odailyquests.ODailyQuests;
 import com.ordwen.odailyquests.configuration.essentials.Database;
+import com.ordwen.odailyquests.configuration.essentials.PlayerDataLoadDelay;
 import com.ordwen.odailyquests.enums.StorageMode;
 import com.ordwen.odailyquests.quests.player.PlayerQuests;
 import com.ordwen.odailyquests.quests.player.QuestsManager;
@@ -10,6 +11,10 @@ import com.ordwen.odailyquests.quests.player.progression.storage.sql.sqlite.SQLi
 import com.ordwen.odailyquests.quests.player.progression.storage.sql.mysql.MySQLManager;
 import com.ordwen.odailyquests.quests.player.progression.storage.yaml.YamlManager;
 import com.ordwen.odailyquests.tools.PluginLogger;
+import org.bukkit.entity.Player;
+
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 import java.util.Map;
 
@@ -22,6 +27,7 @@ public class DatabaseManager {
 
     private final ODailyQuests plugin;
     private final ProgressionWriteQueue io = new ProgressionWriteQueue();
+    private final PlayerLoadSessions loadSessions = new PlayerLoadSessions();
     private SQLManager sqlManager;
     private YamlManager yamlManager;
 
@@ -69,24 +75,59 @@ public class DatabaseManager {
         }
     }
 
-    public void loadQuestsForPlayer(String playerName) {
-        loadQuestsForPlayer(playerName, true);
+    /**
+     * Called from the player's owning thread. Captures identity once and never
+     * accesses player-owned data from the asynchronous IO worker.
+     */
+    public void loadQuestsForPlayer(Player player) {
+        loadQuestsForPlayer(player, true);
     }
 
-    public void loadQuestsForPlayer(String playerName, boolean sendStatusMessage) {
+    public void loadQuestsForPlayer(Player player, boolean sendStatusMessage) {
+        UUID uuid = player.getUniqueId();
+        String playerName = player.getName();
+        String playerUuid = uuid.toString();
+        long ticket = loadSessions.begin(uuid);
+        BooleanSupplier stillCurrent = () -> loadSessions.isCurrent(uuid, ticket);
+
         final Map<String, PlayerQuests> activeQuests = QuestsManager.getActiveQuests();
         final StorageMode mode = Database.getMode();
         final SQLManager sql = sqlManager;
         final YamlManager yaml = yamlManager;
 
-        // Dispatch load only after all earlier saves have completed.
-        io.submit(() -> {
-            switch (mode) {
-                case YAML -> yaml.getLoadProgressionYAML().loadPlayerQuests(playerName, activeQuests, sendStatusMessage);
-                case MYSQL, SQLITE -> sql.getLoadProgressionSQL().loadProgression(playerName, activeQuests, sendStatusMessage);
-                default -> PluginLogger.error("Cannot load player quests: invalid storage mode");
-            }
-        });
+        // All actual DB/YAML reads run on the same ordered IO queue as writes.
+        // The delay happens on the player's region scheduler *before* enqueueing,
+        // so an old login cannot leave a detached async read after shutdown.
+        Runnable dispatch = () -> {
+            if (!stillCurrent.getAsBoolean()) return;
+            io.submit(() -> {
+                if (!stillCurrent.getAsBoolean()) return;
+                switch (mode) {
+                    case YAML -> yaml.getLoadProgressionYAML().loadPlayerQuests(
+                            player, playerName, playerUuid, activeQuests, sendStatusMessage, stillCurrent);
+                    case MYSQL, SQLITE -> sql.getLoadProgressionSQL().loadProgression(
+                            player, playerName, playerUuid, activeQuests, sendStatusMessage, stillCurrent);
+                    default -> PluginLogger.error("Cannot load player quests: invalid storage mode");
+                }
+            });
+        };
+
+        long delayMillis = mode == StorageMode.YAML ? 0 : Math.max(0L, PlayerDataLoadDelay.getDelay());
+        if (delayMillis == 0) {
+            dispatch.run();
+        } else {
+            long delayTicks = Math.max(1L, (delayMillis + 49L) / 50L);
+            ODailyQuests.morePaperLib.scheduling().entitySpecificScheduler(player)
+                    .runDelayed(dispatch, () -> {}, delayTicks);
+        }
+    }
+
+    public void cancelPendingLoad(UUID uuid) {
+        loadSessions.invalidate(uuid);
+    }
+
+    public void invalidateAllPendingLoads() {
+        loadSessions.invalidateAll();
     }
 
     public void saveProgressionForPlayer(String playerName, String playerUuid, PlayerQuests playerQuests) {
