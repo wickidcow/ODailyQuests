@@ -125,7 +125,11 @@
   enter independent regions, open/close actual quest menus, and
   sample 80 owner-scheduler one-tick intervals per region after a
   common barrier. Record p95/worst intervals without calling this a
-  production TPS benchmark. This remains pending new-head CI.
+  production TPS benchmark. This passed the `b09ca73` runtime matrix; it is not a production-load guarantee.
+- Protect paid reroll menus against stale assignments: snapshot quest and
+  progression identities when the GUI opens, reject outdated slot clicks,
+  and re-check after Vault callbacks before changing the quest set.
+  Command rerolls remain unchanged. New-head CI verification is pending.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

@@ -19,7 +19,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,11 +37,14 @@ public final class DailyRerollMenu implements Listener {
     private static final class Holder implements InventoryHolder {
         private final Mode mode;
         private final Map<Integer, Integer> questIndexes;
+        private final RerollService.AssignmentToken assignment;
         private Inventory inventory;
 
-        private Holder(Mode mode, Map<Integer, Integer> questIndexes) {
+        private Holder(Mode mode, Map<Integer, Integer> questIndexes,
+                       RerollService.AssignmentToken assignment) {
             this.mode = mode;
             this.questIndexes = questIndexes;
+            this.assignment = assignment;
         }
 
         private void setInventory(Inventory inventory) {
@@ -56,9 +58,15 @@ public final class DailyRerollMenu implements Listener {
     }
 
     public static void openChoice(Player player) {
-        if (!RerollService.canRerollToday(player, true)) return;
+        final PlayerQuests quests = QuestsManager.getActiveQuests().get(player.getName());
+        if (quests == null || !RerollService.canRerollToday(player, true)) return;
+        openChoice(player, RerollService.capture(quests));
+    }
 
-        final Holder holder = new Holder(Mode.CHOICE, Map.of());
+    private static void openChoice(Player player, RerollService.AssignmentToken assignment) {
+        if (!isCurrentOrClose(player, assignment)) return;
+
+        final Holder holder = new Holder(Mode.CHOICE, Map.of(), assignment);
         final Inventory inventory = Bukkit.createInventory(holder, 27, ChatColor.AQUA + "Daily Reroll");
         holder.setInventory(inventory);
         fill(inventory);
@@ -87,13 +95,13 @@ public final class DailyRerollMenu implements Listener {
         player.openInventory(inventory);
     }
 
-    private static void openSingle(Player player) {
-        final PlayerQuests playerQuests = QuestsManager.getActiveQuests().get(player.getName());
-        if (playerQuests == null || !RerollService.canRerollToday(player, true)) return;
+    private static void openSingle(Player player, RerollService.AssignmentToken assignment) {
+        if (!isCurrentOrClose(player, assignment)
+                || !RerollService.canRerollToday(player, true)) return;
 
-        final List<AbstractQuest> quests = new ArrayList<>(playerQuests.getQuests().keySet());
+        final List<AbstractQuest> quests = assignment.questOrder();
         final Map<Integer, Integer> slotToQuest = new HashMap<>();
-        final Holder holder = new Holder(Mode.SINGLE, slotToQuest);
+        final Holder holder = new Holder(Mode.SINGLE, slotToQuest, assignment);
         final Inventory inventory = Bukkit.createInventory(holder, 27, ChatColor.AQUA + "Choose a Quest to Reroll");
         holder.setInventory(inventory);
         fill(inventory);
@@ -132,26 +140,39 @@ public final class DailyRerollMenu implements Listener {
 
         final int slot = event.getRawSlot();
         if (holder.mode == Mode.CHOICE) {
-            if (slot == CHOICE_REROLL_ONE) {
-                scheduleInventoryTransition(player, () -> openSingle(player));
-            } else if (slot == CHOICE_REROLL_ALL) {
-                final boolean success = RerollService.rerollAll(player);
-                showDailyMenuAfterAction(player, success);
-            } else if (slot == CHOICE_CANCEL) {
+            if (slot == CHOICE_CANCEL) {
                 player.closeInventory();
+                return;
+            }
+            if (slot != CHOICE_REROLL_ONE && slot != CHOICE_REROLL_ALL) return;
+            if (!isCurrentOrClose(player, holder.assignment)) return;
+            if (slot == CHOICE_REROLL_ONE) {
+                scheduleInventoryTransition(player, () -> openSingle(player, holder.assignment));
+            } else {
+                final boolean success = RerollService.rerollAll(player, holder.assignment);
+                showDailyMenuAfterAction(player, success);
             }
             return;
         }
 
         if (slot == 22) {
-            scheduleInventoryTransition(player, () -> openChoice(player));
+            if (isCurrentOrClose(player, holder.assignment)) {
+                scheduleInventoryTransition(player, () -> openChoice(player, holder.assignment));
+            }
             return;
         }
 
         final Integer questIndex = holder.questIndexes.get(slot);
-        if (questIndex == null) return;
-        final boolean success = RerollService.rerollOne(player, questIndex);
+        if (questIndex == null || !isCurrentOrClose(player, holder.assignment)) return;
+        final boolean success = RerollService.rerollOne(player, questIndex, holder.assignment);
         showDailyMenuAfterAction(player, success);
+    }
+
+    private static boolean isCurrentOrClose(Player player, RerollService.AssignmentToken assignment) {
+        if (assignment != null && assignment.matchesCurrent(player)) return true;
+        player.sendMessage(ChatColor.RED + "Your daily quests changed. Reopen the reroll menu.");
+        scheduleInventoryTransition(player, player::closeInventory);
+        return false;
     }
 
     private static void showDailyMenuAfterAction(Player player, boolean success) {
