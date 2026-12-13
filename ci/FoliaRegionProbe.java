@@ -197,8 +197,8 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
     /**
      * Invoke the real player command on its owning Folia region. Verify that
      * the plugin opens its quest inventory rather than merely returning true.
-     * The network client is connected; this checks command and GUI creation,
-     * not a physical client-originated inventory click packet.
+     * Checks command/GUI creation on the player's owning region; the
+     * subsequent client-originated click is verified in onInventoryClick.
      */
     private void verifyPlayerCommandAndGui(Player player) {
         player.addAttachment(this, "odailyquests.use", true);
@@ -207,7 +207,7 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
         require(slots >= 9, "player quests GUI did not open; top slots=" + slots);
         // Do not close the menu here: the pinned network client will click
         // its Close button (zero-based slot 36) using a genuine window packet.
-        getLogger().info("ODQ_FOLIA_GUI_PASS " + stageFor(name)
+        getLogger().info("ODQ_FOLIA_GUI_PASS " + stageFor(player.getName())
                 + " " + player.getName() + " owner=true");
     }
 
