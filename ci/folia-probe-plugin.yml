@@ -7,3 +7,5 @@ depend: [ODailyQuests]
 commands:
   odqprobereward:
     description: Disposable Folia claim reward counter
+  odqprobecraft:
+    description: Disposable real-survival-crafting command reward counter

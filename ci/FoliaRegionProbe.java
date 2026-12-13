@@ -8,6 +8,7 @@ import com.ordwen.odailyquests.quests.types.inventory.GetQuest;
 import com.ordwen.odailyquests.quests.features.RerollService;
 import com.ordwen.odailyquests.quests.types.AbstractQuest;
 import com.ordwen.odailyquests.quests.types.item.BreakQuest;
+import com.ordwen.odailyquests.quests.types.item.CraftQuest;
 import com.ordwen.odailyquests.quests.types.shared.BasicQuest;
 import com.ordwen.odailyquests.rewards.Reward;
 import com.ordwen.odailyquests.rewards.RewardType;
@@ -24,9 +25,13 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.CraftItemEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.CraftingInventory;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.NamespacedKey;
 import org.bukkit.persistence.PersistentDataType;
@@ -64,6 +69,15 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
     private final Set<String> claimCompleted = ConcurrentHashMap.newKeySet();
     private final Set<String> rerollStarted = ConcurrentHashMap.newKeySet();
     private final Set<String> rerollCompleted = ConcurrentHashMap.newKeySet();
+    private final Set<String> craftStarted = ConcurrentHashMap.newKeySet();
+    private final Set<String> craftCancelledChecked = ConcurrentHashMap.newKeySet();
+    private final Set<String> craftCompleted = ConcurrentHashMap.newKeySet();
+    private final Map<String, CraftFixture> crafting = new ConcurrentHashMap<>();
+    private final Map<String, AtomicInteger> craftAttempts = new ConcurrentHashMap<>();
+    private final Map<String, AtomicInteger> craftCompletions = new ConcurrentHashMap<>();
+    private final Map<String, AtomicInteger> craftRewards = new ConcurrentHashMap<>();
+    private record CraftFixture(PlayerQuests previous, PlayerQuests fixture,
+                                CraftQuest quest, Progression progress, CraftingInventory bench) {}
     private record MineFixture(PlayerQuests previous, PlayerQuests fixture,
                                Progression progress, Block target) {}
     private record ClaimFixture(PlayerQuests previous, PlayerQuests fixture,
@@ -97,6 +111,17 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
             int count = rewardCredits.computeIfAbsent(args[0], ignored -> new AtomicInteger())
                     .incrementAndGet();
             getLogger().info("ODQ_FOLIA_REWARD " + args[0] + " count=" + count);
+            return true;
+        });
+        var craftCommand = getCommand("odqprobecraft");
+        require(craftCommand != null, "Missing test-only crafting reward command");
+        craftCommand.setExecutor((sender, command, alias, args) -> {
+            require(sender == Bukkit.getConsoleSender(), "Craft reward was not dispatched by console");
+            require(args.length == 1 && (A.equals(args[0]) || B.equals(args[0])),
+                    "Unexpected crafting reward target");
+            int count = craftRewards.computeIfAbsent(args[0], key -> new AtomicInteger())
+                    .incrementAndGet();
+            getLogger().info("ODQ_FOLIA_CRAFT_REWARD " + args[0] + " count=" + count);
             return true;
         });
         Bukkit.getPluginManager().registerEvents(this, this);
@@ -227,6 +252,17 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
                     }
                     if (retries >= 160) {
                         fail(name, "real client reroll GUI did not apply one reroll", null);
+                    } else {
+                        verify(player, visit, retries + 1);
+                    }
+                    return;
+                }
+
+                if ("initial".equals(phase) && visit == 1 && !craftCompleted.contains(name)) {
+                    if (craftStarted.add(name)) beginSurvivalCraft(player, quests);
+                    else finishSurvivalCraftWhenPaid(player, name);
+                    if (retries >= 160) {
+                        fail(name, "survival crafting event/reward did not complete", null);
                     } else {
                         verify(player, visit, retries + 1);
                     }
@@ -502,6 +538,172 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
             getLogger().info("ODQ_FOLIA_REROLL_CHOICE_CLICK initial " + name);
         } else if ("Choose a Quest to Reroll".equals(title) && event.getRawSlot() == 10) {
             getLogger().info("ODQ_FOLIA_REROLL_SELECT_CLICK initial " + name);
+        }
+    }
+
+    /**
+     * Test-only survival crafting setup: one real registered vanilla recipe.
+     * The material is placed into a legitimate workbench matrix by the fixture,
+     * then an actual Minecraft client must click the crafted result slot.
+     */
+    private void beginSurvivalCraft(Player player, PlayerQuests previous) {
+        String name = player.getName();
+        try {
+            require(Bukkit.isOwnedByCurrentRegion(player), "survival craft setup was not region-owned");
+            ItemStack display = new ItemStack(Material.OAK_PLANKS);
+            var basic = new BasicQuest(903, "ci-craft", "Craft four actual oak planks", "easy",
+                    List.of(), "CRAFT", display, 1, display.clone(), "4",
+                    new Reward(RewardType.COMMAND, List.of("odqprobecraft %player%"), ""),
+                    List.of(), List.of(), false, List.of(), List.of());
+            CraftQuest quest = new CraftQuest(basic);
+            quest.getRequiredItems().add(new ItemStack(Material.OAK_PLANKS));
+            Progression progression = new Progression(4, 0.0D, 0, false);
+            LinkedHashMap<AbstractQuest, Progression> assignments = new LinkedHashMap<>();
+            assignments.put(quest, progression);
+            PlayerQuests fixture = new PlayerQuests(System.currentTimeMillis(), assignments);
+            require(QuestsManager.getActiveQuests().replace(name, previous, fixture),
+                    "cannot install test-only CRAFT quest");
+
+            // The headless Minecraft client doesn't navigate or jump. Build a
+            // real support block so changing out of creative does not drop it.
+            Location platform = player.getLocation().clone().subtract(0, 1, 0);
+            platform.getBlock().setType(Material.BEDROCK);
+            player.setFlying(false);
+            player.setGameMode(GameMode.SURVIVAL);
+            player.setItemOnCursor(new ItemStack(Material.AIR));
+            InventoryView view = player.openWorkbench(null, true);
+            require(view != null && view.getTopInventory() instanceof CraftingInventory,
+                    "Could not open real vanilla crafting workbench");
+            CraftingInventory bench = (CraftingInventory) view.getTopInventory();
+            ItemStack[] matrix = new ItemStack[bench.getMatrix().length];
+            require(matrix.length == 9, "Expected a 3x3 vanilla workbench matrix");
+            matrix[0] = new ItemStack(Material.OAK_LOG);
+            crafting.put(name, new CraftFixture(previous, fixture, quest, progression, bench));
+            bench.setMatrix(matrix);
+            player.updateInventory();
+
+            player.getScheduler().runDelayed(this, task -> {
+                try {
+                    if (!player.isOnline()) return;
+                    CraftFixture current = crafting.get(name);
+                    require(current != null && current.bench() == bench,
+                            "Crafting inventory disappeared before first client click");
+                    ItemStack result = bench.getResult();
+                    require(bench.getRecipe() != null,
+                            "Server did not match the vanilla oak-log to oak-planks recipe");
+                    require(result != null && result.getType() == Material.OAK_PLANKS
+                                    && result.getAmount() == 4,
+                            "Server did not populate a real 4-plank recipe result");
+                    player.updateInventory();
+                    getLogger().info("ODQ_FOLIA_CRAFT_READY initial " + name
+                            + " result=OAK_PLANKS amount=4 gamemode=" + player.getGameMode());
+                } catch (Throwable failure) {
+                    fail(name, "Vanilla survival workbench recipe setup failed", failure);
+                }
+            }, () -> fail(name, "Crafting player entity retired", null), 2L);
+        } catch (Throwable failure) {
+            fail(name, "Survival crafting fixture setup failed", failure);
+        }
+    }
+
+    /**
+     * The first *client-created* CraftItemEvent is cancelled to test that no
+     * inputs or quest progress are consumed. The second click is allowed.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onCraftAttempt(CraftItemEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        String name = player.getName();
+        CraftFixture fixture = crafting.get(name);
+        if (fixture == null) return;
+        if (event.getInventory().getType() != InventoryType.WORKBENCH) return;
+        try {
+            ItemStack result = event.getCurrentItem();
+            require(result != null && result.getType() == Material.OAK_PLANKS,
+                    "Workbench result was not OAK_PLANKS");
+            int attempt = craftAttempts.computeIfAbsent(name, key -> new AtomicInteger())
+                    .incrementAndGet();
+            if (attempt == 1) {
+                event.setCancelled(true);
+                getLogger().info("ODQ_FOLIA_CRAFT_CANCEL_EVENT initial " + name + " attempt=1");
+                player.getScheduler().runDelayed(this, task -> {
+                    try {
+                        require(fixture.progress().getAdvancement() == 0,
+                                "Cancelled craft incorrectly advanced the quest");
+                        require(!fixture.progress().isAchieved(), "Cancelled craft awarded completion");
+                        ItemStack input = fixture.bench().getMatrix()[0];
+                        require(input != null && input.getType() == Material.OAK_LOG
+                                        && input.getAmount() == 1,
+                                "Cancelled craft consumed the vanilla oak log");
+                        require(craftRewards.getOrDefault(name, new AtomicInteger()).get() == 0,
+                                "Cancelled craft delivered a command reward");
+                        require(craftCancelledChecked.add(name), "Cancelled craft was processed twice");
+                        getLogger().info("ODQ_FOLIA_CRAFT_CANCEL_PASS initial " + name
+                                + " progress=0 inputPreserved=true reward=0");
+                    } catch (Throwable failure) {
+                        fail(name, "cancelled craft lost inventory or progressed quest", failure);
+                    }
+                }, () -> fail(name, "Player retired before cancellation check", null), 1L);
+            } else if (attempt == 2) {
+                require(craftCancelledChecked.contains(name),
+                        "Second craft occurred before cancellation was verified");
+                getLogger().info("ODQ_FOLIA_CRAFT_ALLOWED initial " + name + " attempt=2");
+            } else {
+                fail(name, "Duplicate native craft attempt " + attempt, null);
+                event.setCancelled(true);
+            }
+        } catch (Throwable failure) {
+            event.setCancelled(true);
+            fail(name, "Invalid actual workbench craft event", failure);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onCraftQuestCompleted(QuestCompletedEvent event) {
+        String name = event.getPlayer().getName();
+        CraftFixture fixture = crafting.get(name);
+        if (fixture == null || fixture.quest() != event.getAbstractQuest()) return;
+        int count = craftCompletions.computeIfAbsent(name, key -> new AtomicInteger())
+                .incrementAndGet();
+        getLogger().info("ODQ_FOLIA_CRAFT_COMPLETION initial " + name + " count=" + count);
+    }
+
+    private void finishSurvivalCraftWhenPaid(Player player, String name) {
+        CraftFixture fixture = crafting.get(name);
+        if (fixture == null || !fixture.progress().isAchieved()) return;
+        int paid = craftRewards.getOrDefault(name, new AtomicInteger()).get();
+        int completed = craftCompletions.getOrDefault(name, new AtomicInteger()).get();
+        if (paid == 0 || completed == 0) return;
+        try {
+            require(craftCancelledChecked.contains(name), "Cancelled first craft was not observed");
+            require(craftAttempts.get(name).get() == 2,
+                    "Expected exactly one cancelled and one valid crafting click");
+            require(fixture.progress().getAdvancement() == 4,
+                    "Native craft did not give exactly four quest progress");
+            require(completed == 1 && paid == 1,
+                    "Craft completion or command reward executed more than once");
+            int plankCount = 0;
+            for (ItemStack item : player.getInventory().getContents()) {
+                if (item != null && item.getType() == Material.OAK_PLANKS) {
+                    plankCount += item.getAmount();
+                }
+            }
+            ItemStack cursor = player.getItemOnCursor();
+            if (cursor != null && cursor.getType() == Material.OAK_PLANKS)
+                plankCount += cursor.getAmount();
+            require(plankCount == 4,
+                    "Real crafting did not produce exactly four oak planks: " + plankCount);
+            require(QuestsManager.getActiveQuests().replace(
+                    name, fixture.fixture(), fixture.previous()),
+                    "Could not restore original quests after real survival crafting");
+            crafting.remove(name, fixture);
+            player.closeInventory();
+            require(craftCompleted.add(name), "Craft fixture completed more than once");
+            getLogger().info("ODQ_FOLIA_CRAFT_PASS initial " + name
+                    + " progress=4 commandRewards=1 completions=1 output=4"
+                    + " cancelledFirst=true mode=SURVIVAL");
+        } catch (Throwable failure) {
+            fail(name, "Crafting progress, item output or reward accounting failed", failure);
         }
     }
 

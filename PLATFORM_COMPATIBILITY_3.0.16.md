@@ -1,99 +1,66 @@
-# ODailyQuests 3.0.16 — compatibility and verification
+# ODailyQuests 3.0.16 — platform verification candidate
 
-Minecraft **1.21.11** remains the minimum, with `api-version: 1.21.11` and
-Java **21** classfile bytecode. Minecraft 26.x servers use Java **25**.
+Minimum supported Minecraft **1.21.11**; the plugin retains Java **21**
+classfile bytecode (classfile major 65). Minecraft 26.x server builds use
+Java **25** at runtime.
 
-## Last fully verified commit: `9dad18d` — 13 December 2026
+## Latest fully verified head — `8e6d6b5` (13 December 2026)
 
 | Server | Tested version | Evidence | Status |
 | --- | --- | --- | --- |
-| Paper | 1.21.11 | Startup, Doctor, legacy ExcellentCrates, Java 21 | PASS |
-| Paper | 26.3 | Startup, Doctor, native connected-player ExcellentCrates 7.3, cancelled/stale/duplicate reward cases | PASS |
-| Paper | 26.4 | API compilation, experimental server startup and Doctor | PASS (experimental) |
-| Purpur | 26.4 | Experimental server startup and Doctor | PASS (experimental) |
-| Folia | 26.3 | Two connected players 4,096 blocks apart; SQLite, YAML, and MySQL 8.4 rapid reconnect and restart, real player command/menu creation | PASS |
-| Folia | 26.4 | No vendor build confirmed in this CI test matrix | NOT TESTED |
-| Leaf | 26.3 | Startup, Doctor, first-run QuantumLeaper bootstrap | PASS (experimental) |
-| Leaf | 26.4 | No vendor build confirmed in this CI test matrix | NOT TESTED |
+| Paper | 1.21.11 | Java 21 server startup, Doctor, ExcellentCrates 6.6.1 | PASS |
+| Paper | 26.3 | Native connected-player ExcellentCrates 7.3 + reward deduplication | PASS |
+| Paper | 26.4 | API compile, experimental server startup/Doctor, crate 7.3 | PASS (experimental) |
+| Purpur | 26.4 | Experimental vendor build startup/Doctor | PASS (experimental) |
+| Folia | 26.3 | Two real connected 1.21.11 players in different regions, 4,096 blocks apart; native GUI click, creative stone break, GET claim + exactly-one command reward, reroll choice/one-quest clicks; SQLite, YAML and MySQL 8.4 rapid reconnect/restart persistence | PASS |
+| Folia | 26.4 | No direct 26.4 Folia runtime job | NOT TESTED |
+| Leaf | 26.3 | Vendor release startup/Doctor and two-stage launcher bootstrap | PASS (experimental) |
+| Leaf | 26.4 | No direct 26.4 Leaf runtime job | NOT TESTED |
 
-Evidence for `9dad18d`:
-- Build and unit tests: https://github.com/wickidcow/ODailyQuests/actions/runs/49146570616
-- Four API compile targets and bytecode: https://github.com/wickidcow/ODailyQuests/actions/runs/49146570638
-- 10/10 runtime jobs, including two-player Folia with SQLite, YAML, MySQL:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49146570632
+Verified CI for commit `8e6d6b5`:
+- Build/JUnit and production JAR: https://github.com/wickidcow/ODailyQuests/actions/runs/49151929134
+- API compilation for 1.21.11, 26.2, 26.3 and 26.4:
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49151929086
+- **10/10 runtime jobs PASS**:
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49151929105
+- Folia two-player client/server logs and per-storage receipts:
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49151929105/artifacts/16691969009
 
-## New packet-level verification (not yet proven until next CI)
+All player data in CI belongs to fresh disposable offline/loopback test
+worlds. The Folia fixture is **test-only**, not bundled with the published
+ODailyQuests plugin.
 
-The Folia two-player fixture now leaves the real `/dquests` menu open
-until a pinned Minecraft 1.21.11 client sends the actual serverbound
-`window_click` packet to zero-based slot 36 (the BARRIER Close item).
-The plugin's inventory listener must cancel the packet-originated action
-and close the quest interface. The test asserts one received event per
-player and session (initial, reconnect, restart) in each storage mode.
+## New candidate: real survival crafting (pending current-head CI)
 
-On the first connected session, a test-only temporary BREAK quest and
-STONE block are prepared in each player's own region. The client sends
-a genuine creative-mode `block_dig` packet. The listener must advance
-that quest exactly once, then the fixture must atomically restore the
-real player quest assignment before logout/reconnect/restart persistence.
-No synthetic BlockBreakEvent is dispatched. CI logs capture the server
-events and client packets without storing player data from production.
+The same two 1.21.11 network clients are tested on Folia 26.3 in **SURVIVAL**
+mode with a genuine 3×3 workbench and the vanilla OAK_LOG → four
+OAK_PLANKS recipe. The CI-only plugin puts one real log into the crafting
+matrix. The client must click the result slot through a real
+`window_click` packet; neither the craft attempt nor the completion event
+is synthesized by the test.
 
-These are **candidate changes** until new-head CI proves their output.
-They do not certify natural survival crafting, inventory claim clicks,
-real economy integrations or vendor-specific Folia/Leaf 26.4 runtime.
+Two clicks are required: the first is deliberately cancelled at
+`CraftItemEvent`, and the test asserts that the log remains, progression
+stays zero, and no command reward is delivered. The second click must
+consume one log, generate precisely four planks, advance an actual CRAFT
+quest by four, and produce **exactly one** completion event and command
+reward. The temporary quest is restored before the existing initial →
+rapid reconnect → server restart checks for SQLite, YAML and MySQL 8.4.
 
-## New candidate verification pending current-head CI
+**These assertions are not certified until the new commit passes CI.**
+They do not yet cover every crafting recipe, crafting-table interactions
+where the client places all ingredients by hand, connected third-party
+economy settlement, or Folia/Leaf **26.4** runtime.
 
-The previous commit already proved the disposable MySQL 8.4
-two-player reconnect/restart workload and real player command/GUI
-opening. The **new**, unverified fixture goes further by sending actual
-inventory-click and block-dig packets over both 1.21.11 test connections
-and asserting the corresponding gameplay event and quest progress.
+## Owner acceptance before publication
 
-Each test server is loopback-only, offline, whitelisted to the two
-fixed test clients, and uses a fresh world; MySQL binds only
-`127.0.0.1:13306`, has dummy fixture credentials and no mounted
-production database. CI captures input hashes, console/client logs and
-per-storage receipts; test probe classes are never packaged in the
-production plugin JAR.
+Back up `plugins/ODailyQuests/` and verify representative crafting,
+rewards/economy integrations, quest renewal and reload on an isolated
+copy of the server with its actual addon suite. Keep the PR in draft
+until new-head CI, acceptance tests and owner notes are reviewed.
+No server production data is to be modified by the test fixture.
 
-**Do not interpret a passing start/Doctor smoke as full gameplay certification.**
-The pre-existing persistence probe changes one assigned progression
-in memory, while the new packet-level test temporarily swaps in a
-BREAK quest solely for genuine creative block-dig verification and
-restores the original assignment. This is not a natural survival crafting
-or quest-claim test. Release only after reviewing remaining production
-behavior on isolated player data.
-
-## Current follow-up candidate (pending new-head CI)
-
-- Clickable quest commands take immutable assignment snapshots and check the
-  original progression object is still current before each action. This
-  handles quest-chain replacement during iteration and disconnected players.
-- Reroll costs use `MainConfigCache` (invalidation on reload). GUI transitions
-  are scheduled on the player's next entity/region tick.
-- The disposable Folia 26.3 test performs an actual client-side GET quest
-  menu click using one STONE, and requires **exactly one command reward**
-  and one completion event. It restores the original assignments before any
-  persistence check, just as the mining fixture does.
-- The same test opens the Daily Reroll choice GUI as the connected player,
-  clicks "Reroll One Quest," clicks the first quest, and verifies that one
-  daily reroll was consumed. Reroll limits remain the server default.
-- These tests are **unverified until this commit passes its own CI**. The
-  existing green evidence is for `bfa05c5`. No natural survival crafting,
-  external economy settlement, or Folia/Leaf 26.4 runtime certification yet.
-
-## Remaining owner checks
-
-Back up `plugins/ODailyQuests/` and verify the candidate on a disposable
-server with the exact Paper/Purpur/Folia/Leaf version in use. Test
-crafting, mining and quest rewards, menu interactions, quest renewal,
-reload, reconnect, clean restart, and any connected economy/reward
-plugins. Folia/Leaf **26.4** need their actual published builds before
-version-specific runtime claims can be made.
-
-References: https://papermc.io/downloads/paper ,
+Vendor references: https://papermc.io/downloads/paper ,
 https://papermc.io/downloads/folia ,
 https://purpurmc.org/downloads ,
 https://github.com/Winds-Studio/Leaf/releases .

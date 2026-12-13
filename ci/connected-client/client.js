@@ -22,6 +22,7 @@ let openWindowState = null
 let windowsOpened = 0
 let guiClickSent = false
 let digSent = false
+let craftClicks = 0
 let worldReady = false
 let tickTimer = null
 const input = readline.createInterface({ input: process.stdin })
@@ -103,6 +104,19 @@ client.on('end', reason => {
   process.exit(failed ? 1 : 0)
 })
 input.on('line', line => {
+  if (regionClient && line === 'craft') {
+    try {
+      if (++craftClicks > 2) throw new Error('Unexpected third craft attempt')
+      client.odqClick(0)
+      console.log('ODQ_WIRE_CRAFT_CLICK ' + username + ' attempt=' + craftClicks
+        + ' count=' + windowsOpened + ' mode=SURVIVAL')
+    } catch (error) {
+      failed = true
+      console.error('ODQ_WIRE_FAIL craft', String(error))
+      client.end('Invalid CI survival-crafting click')
+    }
+    return
+  }
   if (regionClient && /^click (10|11)$/.test(line)) {
     try {
       client.odqClick(Number(line.split(' ')[1]))

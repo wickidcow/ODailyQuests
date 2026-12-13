@@ -75,6 +75,14 @@
   GET-quest claims and single-quest rerolls, counting actual console-command
   rewards and checking daily limits. Temporary synthetic assignments must be
   restored before player data is saved.
+- Add native **survival workbench crafting** to the isolated Folia
+  two-client test: a real vanilla OAK_LOG-to-four-OAK_PLANKS recipe is
+  prepared in the test-only plugin. Each connected client must click
+  the result over the wire; its first craft is intentionally cancelled
+  without ingredient loss, progression or reward. Its second click must
+  complete exactly four CRAFT quest progress and one console reward.
+  Restore the original quests before existing SQLite/YAML/MySQL
+  reconnect/restart checks. This is fixture-only until new-head CI passes.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

@@ -201,6 +201,28 @@ def start_clients(phase, cycle, server_log):
             client.stdin.flush()
             wait(server, server_log, "ODQ_FOLIA_REROLL_PASS initial " + name, 120,
                  tuple(item[3] for item in clients))
+
+        # Every player is switched from the earlier creative-mode mining test
+        # to SURVIVAL; the test-only plugin places one real OAK_LOG in a vanilla
+        # 3x3 workbench recipe and opens it. The client must click the RESULT.
+        # Attempt 1 is intentionally cancelled and must consume nothing.
+        # Attempt 2 must produce four planks, 4 CRAFT quest progress and one
+        # console reward, with original quest data restored before persistence.
+        for name, client, output, path in clients:
+            wait(server, server_log, "ODQ_FOLIA_CRAFT_READY initial " + name, 120,
+                 tuple(item[3] for item in clients))
+            # Windows 1=quests, 2=GET, 3=reroll choice, 4=reroll selection,
+            # 5=quest menu reopened after reroll, 6=vanilla workbench.
+            wait(client, path, "ODQ_WIRE_GUI_READY " + name + " count=6", 90,
+                 (server_log,))
+            client.stdin.write(b"craft\n")
+            client.stdin.flush()
+            wait(server, server_log, "ODQ_FOLIA_CRAFT_CANCEL_PASS initial " + name, 120,
+                 tuple(item[3] for item in clients))
+            client.stdin.write(b"craft\n")
+            client.stdin.flush()
+            wait(server, server_log, "ODQ_FOLIA_CRAFT_PASS initial " + name, 120,
+                 tuple(item[3] for item in clients))
     for name in names:
         wait(server, server_log, "ODQ_FOLIA_PASS " + stage + " " + name, 120,
              tuple(item[3] for item in clients))
@@ -272,6 +294,14 @@ try:
                         "Quest-to-reroll was not clicked through the network")
                 require(server_log.count("ODQ_FOLIA_REROLL_PASS initial " + name) == 1,
                         "One successful daily reroll was not observed for " + name)
+                require(server_log.count("ODQ_FOLIA_CRAFT_CANCEL_PASS initial " + name) == 1,
+                        "Cancelled workbench result click consumed input or changed progression")
+                require(server_log.count("ODQ_FOLIA_CRAFT_PASS initial " + name) == 1,
+                        "Survival workbench click did not complete the CRAFT quest exactly once")
+                require(server_log.count("ODQ_FOLIA_CRAFT_REWARD " + name + " count=1") == 1,
+                        "Survival crafting command reward was not delivered exactly once")
+                require(server_log.count("ODQ_FOLIA_CRAFT_COMPLETION initial " + name + " count=1") == 1,
+                        "Survival crafting completion event did not fire exactly once")
         require("ODQ_FOLIA_FAIL" not in server_log, "Region probe detected failure")
         for line in server_log.splitlines():
             require("IllegalStateException: Asynchronous" not in line
@@ -291,6 +321,8 @@ try:
                    "network GUI Close click", "network creative block dig + real BREAK quest progress",
                    "network GET quest click + exactly one command reward",
                    "network reroll choice + one-quest selection with daily limit",
+                   "native SURVIVAL workbench craft result: cancelled first click + successful second click",
+                   "four OAK_PLANKS and exactly one CRAFT quest command reward",
                    "advancement", "reroll counts", "lifetime totals",
                    "category totals", "clean player and server shutdown"],
         "inputs_sha256": inputs,
@@ -298,10 +330,11 @@ try:
             file.name: sha(file) for file in root.rglob("*.log")
         },
         "scope": "Disposable offline loopback Folia and actual connected wire clients; "
-                 "native GUI close, temporary GET quest claim, reroll and STONE block-dig "
-                 "packets trigger the real handlers; temporary claim/mine assignments "
-                 "are restored before persistence. Does not certify survival crafting "
-                 "or 26.4 Folia."
+                 "native GUI close, temporary GET quest claim, reroll, STONE block-dig "
+                 "and survival OAK_LOG-to-OAK_PLANKS crafting result packets trigger real "
+                 "handlers; the first craft is intentionally cancelled and the second succeeds. "
+                 "All temporary quest assignments are restored before persistence. "
+                 "Does not certify other crafting recipes or 26.4 Folia."
     }
     (root / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print("PASS: two connected Folia players, distant regions, rapid reconnect and " + storage + " restart")
