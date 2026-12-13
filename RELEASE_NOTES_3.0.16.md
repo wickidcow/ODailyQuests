@@ -94,6 +94,17 @@
   timestamp and rerolls. Confirm the original config comment survives.
   Test YAML and SQLite independently; leave MySQL upgrade certification
   and production-specific addon fixtures for owner acceptance.
+- Extend Folia's real-client GUI tests with a SHA-512-verified official
+  VaultUnlocked 2.21.0 plugin and a CI-only in-memory Bukkit Vault
+  economy service. Verify an actual paid one-quest reroll withdraws
+  7.00 exactly once and a genuine GET MONEY claim deposits 12.50
+  exactly once, from 100.00 to 105.50. Check independent players and
+  all three storage backends; restore original quest assignments
+  before persistence. This is **not** certification of a real owner's
+  external economy backend and is pending current-head CI.
+- The genuine published 3.0.15 JAR omits the MySQL JDBC driver
+  introduced by 3.0.16. Cross-version MySQL migration remains
+  unverified, unlike the passing YAML and SQLite 3.0.15-to-3.0.16 tests.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

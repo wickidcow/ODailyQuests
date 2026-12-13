@@ -72,12 +72,19 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
     private final Set<String> craftStarted = ConcurrentHashMap.newKeySet();
     private final Set<String> craftCancelledChecked = ConcurrentHashMap.newKeySet();
     private final Set<String> craftCompleted = ConcurrentHashMap.newKeySet();
+    private final Set<String> moneyStarted = ConcurrentHashMap.newKeySet();
+    private final Set<String> moneyCompleted = ConcurrentHashMap.newKeySet();
+    private final Map<String, MoneyFixture> moneyClaims = new ConcurrentHashMap<>();
+    private final Map<String, AtomicInteger> moneyCompletionEvents = new ConcurrentHashMap<>();
+    private FixtureEconomy economy;
     private final Map<String, CraftFixture> crafting = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> craftAttempts = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> craftCompletions = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> craftRewards = new ConcurrentHashMap<>();
     private record CraftFixture(PlayerQuests previous, PlayerQuests fixture,
                                 CraftQuest quest, Progression progress, CraftingInventory bench) {}
+    private record MoneyFixture(PlayerQuests previous, PlayerQuests fixture,
+                                AbstractQuest quest, Progression progress) {}
     private record MineFixture(PlayerQuests previous, PlayerQuests fixture,
                                Progression progress, Block target) {}
     private record ClaimFixture(PlayerQuests previous, PlayerQuests fixture,
@@ -124,6 +131,8 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
             getLogger().info("ODQ_FOLIA_CRAFT_REWARD " + args[0] + " count=" + count);
             return true;
         });
+        economy = FixtureEconomy.install(this);
+        getLogger().info("ODQ_FOLIA_VAULT_READY provider=VaultUnlocked economy=CI-only");
         Bukkit.getPluginManager().registerEvents(this, this);
     }
 
@@ -263,6 +272,17 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
                     else finishSurvivalCraftWhenPaid(player, name);
                     if (retries >= 160) {
                         fail(name, "survival crafting event/reward did not complete", null);
+                    } else {
+                        verify(player, visit, retries + 1);
+                    }
+                    return;
+                }
+
+                if ("initial".equals(phase) && visit == 1 && !moneyCompleted.contains(name)) {
+                    if (moneyStarted.add(name)) beginMoneyClaim(player, quests);
+                    else finishMoneyClaimWhenPaid(player, name);
+                    if (retries >= 160) {
+                        fail(name, "real Vault money reward claim did not complete", null);
                     } else {
                         verify(player, visit, retries + 1);
                     }
@@ -520,6 +540,16 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
                     "test player accidentally has a reroll bypass");
             require(!RerollService.canRerollToday(player, false),
                     "normal player should have exhausted one daily reroll");
+            require(economy != null, "CI-only Vault provider unavailable");
+            require(economy.withdrawals(name) == 1,
+                    "Paid reroll did not withdraw exactly once");
+            require(economy.deposits(name) == 0,
+                    "Unexpected money credit before GET money reward");
+            require(economy.balance(name) == 93D,
+                    "Seven-unit paid reroll produced wrong Vault balance: "
+                            + economy.balance(name));
+            getLogger().info("ODQ_FOLIA_VAULT_REROLL_PASS initial " + name
+                    + " amount=7.0 balance=93.0 debits=1");
             require(rerollCompleted.add(name), "reroll was applied twice");
             getLogger().info("ODQ_FOLIA_REROLL_PASS initial " + name
                     + " rerolls=1 dailyLimitExhausted=true");
@@ -704,6 +734,85 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
                     + " cancelledFirst=true mode=SURVIVAL");
         } catch (Throwable failure) {
             fail(name, "Crafting progress, item output or reward accounting failed", failure);
+        }
+    }
+
+    /**
+     * The player's real GET menu click must travel through the published
+     * VaultUnlocked plugin into a CI-only Bukkit Economy service. This keeps
+     * the original command-reward test separate and checks actual MONEY mode.
+     */
+    private void beginMoneyClaim(Player player, PlayerQuests previous) {
+        String name = player.getName();
+        try {
+            require(Bukkit.isOwnedByCurrentRegion(player), "money claim started off owner region");
+            require(economy != null && economy.withdrawals(name) == 1
+                            && economy.deposits(name) == 0 && economy.balance(name) == 93D,
+                    "Paid reroll economy balance was not 93 before reward claim");
+            ItemStack menu = new ItemStack(Material.GOLD_INGOT);
+            ItemMeta meta = menu.getItemMeta();
+            require(meta != null, "Money claim has no inventory item meta");
+            meta.getPersistentDataContainer().set(
+                    new NamespacedKey(this, "ci_money_owner"), PersistentDataType.STRING, name);
+            menu.setItemMeta(meta);
+            BasicQuest base = new BasicQuest(904, "ci-vault-money", "Pay real Vault money",
+                    "easy", List.of(), "GET", menu, 1, menu.clone(), "1",
+                    new Reward(RewardType.MONEY, 12.5D, ""),
+                    List.of(), List.of(), false, List.of(), List.of());
+            GetQuest quest = new GetQuest(base);
+            quest.getRequiredItems().add(new ItemStack(Material.STONE));
+            Progression progression = new Progression(1, 12.5D, 0, false);
+            LinkedHashMap<AbstractQuest, Progression> assignments = new LinkedHashMap<>();
+            assignments.put(quest, progression);
+            PlayerQuests fixture = new PlayerQuests(System.currentTimeMillis(), assignments);
+            player.getInventory().setItem(2, new ItemStack(Material.STONE));
+            require(QuestsManager.getActiveQuests().replace(name, previous, fixture),
+                    "Could not install temporary Vault MONEY quest");
+            moneyClaims.put(name, new MoneyFixture(previous, fixture, quest, progression));
+            player.setItemOnCursor(new ItemStack(Material.AIR));
+            require(player.performCommand("dquests"), "Vault money claim menu command failed");
+            ItemStack shown = player.getOpenInventory().getTopInventory().getItem(11);
+            require(shown != null && shown.getType() == Material.GOLD_INGOT,
+                    "Vault money quest was not displayed in its real easy slot");
+            getLogger().info("ODQ_FOLIA_MONEY_READY initial " + name
+                    + " slot=11 balance=93.0 reward=12.5");
+        } catch (Throwable failure) {
+            fail(name, "Cannot prepare actual MONEY quest click", failure);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onMoneyQuestCompleted(QuestCompletedEvent event) {
+        String name = event.getPlayer().getName();
+        MoneyFixture fixture = moneyClaims.get(name);
+        if (fixture == null || fixture.quest() != event.getAbstractQuest()) return;
+        int count = moneyCompletionEvents.computeIfAbsent(name, key -> new AtomicInteger())
+                .incrementAndGet();
+        getLogger().info("ODQ_FOLIA_MONEY_EVENT initial " + name + " count=" + count);
+    }
+
+    private void finishMoneyClaimWhenPaid(Player player, String name) {
+        MoneyFixture fixture = moneyClaims.get(name);
+        if (fixture == null || !fixture.progress().isAchieved()) return;
+        int completions = moneyCompletionEvents.getOrDefault(name, new AtomicInteger()).get();
+        if (completions == 0) return;
+        try {
+            require(economy != null && economy.withdrawals(name) == 1,
+                    "Money claim triggered a duplicate paid-reroll withdrawal");
+            require(economy.deposits(name) == 1,
+                    "MONEY quest did not create exactly one Vault deposit");
+            require(completions == 1, "MONEY quest completed multiple times");
+            require(economy.balance(name) == 105.5D,
+                    "Vault balance incorrect after 7.0 reroll and 12.5 claim");
+            require(QuestsManager.getActiveQuests().replace(
+                    name, fixture.fixture(), fixture.previous()),
+                    "Money fixture could not restore the player's original assignments");
+            moneyClaims.remove(name, fixture);
+            require(moneyCompleted.add(name), "Money quest completed twice");
+            getLogger().info("ODQ_FOLIA_MONEY_PASS initial " + name
+                    + " withdraws=1 deposits=1 amount=12.5 balance=105.5");
+        } catch (Throwable failure) {
+            fail(name, "Vault economy transaction or original quest restoration failed", failure);
         }
     }
 

@@ -296,6 +296,25 @@ jobs:
         if: matrix.platform == 'folia'
         working-directory: ci/connected-client
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Download and verify pinned VaultUnlocked 2.21.0 (Folia 26.3)
+        if: matrix.platform == 'folia'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Pinned official Modrinth release with SHA-512 verification;
+          # the Economy provider itself is CI-only, never shipped.
+          META="$(curl --fail --silent --show-error --retry 3 \
+            -H 'User-Agent: ODQ-Vault-Folia-Isolated-CI/1.0' \
+            'https://api.modrinth.com/v2/project/vaultunlocked/version')"
+          FILE="$(jq -cer 'first(.[] | select(.version_number == "2.21.0")
+                       | .files[] | select(.primary == true))' <<< "$META")"
+          URL="$(jq -er '.url' <<< "$FILE")"
+          SHA="$(jq -er '.hashes.sha512' <<< "$FILE")"
+          [[ "$SHA" =~ ^[0-9a-f]{128}$ ]]
+          curl --fail --location --retry 3 -H 'User-Agent: ODQ-Vault-Folia-Isolated-CI/1.0' \
+            "$URL" -o smoke-server/plugins/VaultUnlocked.jar
+          printf '%s  %s\n' "$SHA" smoke-server/plugins/VaultUnlocked.jar | sha512sum --check
+          unzip -p smoke-server/plugins/VaultUnlocked.jar plugin.yml | grep -Eq '^name: Vault$'
       - name: Compile CI-only Folia dual-region probe
         if: matrix.platform == 'folia'
         shell: bash
@@ -303,7 +322,7 @@ jobs:
           set -euo pipefail
           CP="$(find smoke-server -type f -name '*.jar' -printf '%p:' | sed 's/:$//')"
           mkdir -p folia-probe-classes
-          javac --release 21 -cp "$CP" -d folia-probe-classes ci/FoliaRegionProbe.java
+          javac --release 21 -cp "$CP" -d folia-probe-classes ci/FoliaRegionProbe.java ci/FixtureEconomy.java
           cp ci/folia-probe-plugin.yml folia-probe-classes/plugin.yml
           jar --create --file folia-region-probe.jar -C folia-probe-classes .
       - name: Two connected Folia regions — rapid reconnect and SQLite restart

@@ -4,7 +4,7 @@ Minimum supported Minecraft **1.21.11**; the plugin retains Java **21**
 classfile bytecode (classfile major 65). Minecraft 26.x server builds use
 Java **25** at runtime.
 
-## Latest fully verified head — `5775b68` (13 December 2026)
+## Latest fully verified head — `e3dd2a2` (13 December 2026)
 
 | Server | Tested version | Evidence | Status |
 | --- | --- | --- | --- |
@@ -88,3 +88,42 @@ Vendor references: https://papermc.io/downloads/paper ,
 https://papermc.io/downloads/folia ,
 https://purpurmc.org/downloads ,
 https://github.com/Winds-Studio/Leaf/releases .
+
+## Current verified candidate, real old-version upgrades
+
+The actual released **v3.0.15** JAR (release SHA-256 pinned) and the
+**v3.0.16** candidate were run sequentially against the **same**
+disposable stable Paper 26.3 world and player UUID. Old player quest
+identities, requirements, advancements, reward amounts, category totals,
+daily rerolls, timestamps and the original config were preserved, with
+byte-for-byte pre-upgrade backups, on **YAML and SQLite**.
+
+All three CI workflows passed on `e3dd2a2`:
+- Build: https://github.com/wickidcow/ODailyQuests/actions/runs/49156108536
+- Minecraft 1.21.11, 26.2, 26.3, 26.4 API/bytecode:
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49156108516
+- 10/10 runtime jobs, including real YAML/SQLite old-JAR upgrades:
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49156108523
+- Actual old-to-new player-state receipts:
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49156108523/artifacts/16694301136
+
+## Pending this next CI run: official Vault bridge and charged rerolls
+
+Folia 26.3 loads an official **VaultUnlocked 2.21.0** plugin JAR,
+pinned by SHA-512 from the Modrinth API. A **CI-only** `Economy`
+service registers with Bukkit's real Vault service manager; no real
+player account, provider database, or economy transactions are involved.
+
+A real connected player reroll GUI must charge exactly **7.00** once,
+and a second real GET quest menu click must deposit **12.50 MONEY**
+once, from an initial test balance of **100.00** to **105.50**.
+These two-player checks run on independent Folia regions against
+SQLite, YAML and MySQL 8.4 with original quest assignments restored
+before each persistence test. **Do not claim they pass until current-head
+CI confirms them.** Passing this bridge test does not certify a
+particular external economy provider or production financial balance.
+
+The published v3.0.15 `plugin.yml` does **not** declare a MySQL
+JDBC driver. That driver was added in this v3.0.16 candidate; a clean,
+unmodified v3.0.15 MySQL upgrade remains unverified. The existing
+v3.0.16-to-v3.0.16 MySQL reconnect/restart checks did pass.

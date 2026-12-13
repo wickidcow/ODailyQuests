@@ -79,6 +79,9 @@ jar = list((source / "plugins").glob("ODailyQuests-*.jar"))
 require(len(jar) == 1, "Exactly one candidate plugin JAR is required")
 shutil.copyfile(jar[0], plugins / jar[0].name)
 shutil.copyfile(probe, plugins / "ODQFoliaRegionProbe.jar")
+vault = source / "plugins" / "VaultUnlocked.jar"
+require(vault.is_file(), "Official pinned VaultUnlocked plugin missing from fixture")
+shutil.copyfile(vault, plugins / "VaultUnlocked.jar")
 if storage != "SQLite":
     # Use the same pinned client dependencies from the preceding SQLite case
     # rather than redownloading two large JARs or picking newer versions.
@@ -110,6 +113,18 @@ if storage != "SQLite":
 else:
     for project in ("ViaVersion", "ViaBackwards"):
         download(project, plugins / (project + ".jar"))
+# Activate paid-reroll testing in all three disposable storage modes,
+# never in production. Keep the normal bundled quest/menu defaults.
+config_file = plugins / "ODailyQuests" / "config.yml"
+if not config_file.is_file():
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    default_config = pathlib.Path(__file__).resolve().parent.parent / "src/main/resources/config.yml"
+    shutil.copyfile(default_config, config_file)
+configured = config_file.read_text(encoding="utf-8")
+require("reroll_cost:" not in configured,
+        "Unexpected reroll_cost defaults: inspect fixture before overriding")
+config_file.write_text(configured + "\nreroll_cost:\n  enabled: true\n"
+                       "  type: MONEY\n  amount: 7.0\n", encoding="utf-8")
 inputs = {file.name: sha(file) for file in [root / "paper.jar", *plugins.glob("*.jar")]}
 (root / "input-sha256.txt").write_text("".join(
     f"{digest}  {filename}\n" for filename, digest in sorted(inputs.items())), encoding="utf-8")
@@ -223,6 +238,19 @@ def start_clients(phase, cycle, server_log):
             client.stdin.flush()
             wait(server, server_log, "ODQ_FOLIA_CRAFT_PASS initial " + name, 120,
                  tuple(item[3] for item in clients))
+
+        # VaultUnlocked runs as a real installed plugin and the CI-only
+        # Economy service records each transaction. A native GET quest-menu
+        # click must deposit $12.50 exactly once after the prior $7 reroll.
+        for name, client, output, path in clients:
+            wait(server, server_log, "ODQ_FOLIA_MONEY_READY initial " + name, 120,
+                 tuple(item[3] for item in clients))
+            wait(client, path, "ODQ_WIRE_GUI_READY " + name + " count=7", 90,
+                 (server_log,))
+            client.stdin.write(b"click 11\n")
+            client.stdin.flush()
+            wait(server, server_log, "ODQ_FOLIA_MONEY_PASS initial " + name, 120,
+                 tuple(item[3] for item in clients))
     for name in names:
         wait(server, server_log, "ODQ_FOLIA_PASS " + stage + " " + name, 120,
              tuple(item[3] for item in clients))
@@ -302,6 +330,10 @@ try:
                         "Survival crafting command reward was not delivered exactly once")
                 require(server_log.count("ODQ_FOLIA_CRAFT_COMPLETION initial " + name + " count=1") == 1,
                         "Survival crafting completion event did not fire exactly once")
+                require(server_log.count("ODQ_FOLIA_VAULT_REROLL_PASS initial " + name) == 1,
+                        "Paid reroll did not withdraw seven currency units exactly once")
+                require(server_log.count("ODQ_FOLIA_MONEY_PASS initial " + name) == 1,
+                        "Actual GET money reward failed or deposited more than once")
         require("ODQ_FOLIA_FAIL" not in server_log, "Region probe detected failure")
         for line in server_log.splitlines():
             require("IllegalStateException: Asynchronous" not in line
@@ -323,6 +355,9 @@ try:
                    "network reroll choice + one-quest selection with daily limit",
                    "native SURVIVAL workbench craft result: cancelled first click + successful second click",
                    "four OAK_PLANKS and exactly one CRAFT quest command reward",
+                   "VaultUnlocked 2.21.0 with test-only Economy service",
+                   "successful paid reroll withdraws exactly 7.0",
+                   "genuine GET money claim deposits exactly 12.5 once",
                    "advancement", "reroll counts", "lifetime totals",
                    "category totals", "clean player and server shutdown"],
         "inputs_sha256": inputs,
@@ -334,7 +369,9 @@ try:
                  "and survival OAK_LOG-to-OAK_PLANKS crafting result packets trigger real "
                  "handlers; the first craft is intentionally cancelled and the second succeeds. "
                  "All temporary quest assignments are restored before persistence. "
-                 "Does not certify other crafting recipes or 26.4 Folia."
+                 "The Vault plugin is genuine, but its economy service is a disposable "
+                 "CI provider, not a third-party economy account database. "
+                 "Does not certify other economy providers or 26.4 Folia."
     }
     (root / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print("PASS: two connected Folia players, distant regions, rapid reconnect and " + storage + " restart")
