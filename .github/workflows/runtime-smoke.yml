@@ -77,7 +77,8 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '25'
+          # Validate the oldest supported Minecraft server on its Java 21 floor.
+          java-version: ${{ matrix.paper == '1.21.11' && '21' || '25' }}
       - uses: actions/download-artifact@v8
         with:
           name: smoke-plugin
@@ -237,6 +238,12 @@ jobs:
             *) echo "Unknown server platform: $PLATFORM" >&2; exit 1 ;;
           esac
           cp smoke-plugin/ODailyQuests-*.jar smoke-server/plugins/
+          if [[ "$PLATFORM" == 'leaf' ]]; then
+            # QuantumLeaper creates leaf-loader.yml and intentionally exits on its
+            # first invocation. Bootstrap once before the actual runtime smoke.
+            (cd smoke-server && java -Xms128M -Xmx1G -jar paper.jar --nogui)
+            test -s smoke-server/config/leaf-loader.yml
+          fi
           sha256sum smoke-server/paper.jar smoke-server/plugins/*.jar | tee smoke-server/input-sha256.txt
       - name: Verify exact Minecraft version, Doctor and clean shutdown
         env:
