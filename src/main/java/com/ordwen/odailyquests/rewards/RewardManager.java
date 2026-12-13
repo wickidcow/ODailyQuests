@@ -106,7 +106,15 @@ public class RewardManager {
                             Debugger.write("[RewardCmd] Error while executing command: " + cmd);
                             if (e.getMessage() != null) Debugger.write(e.getMessage());
                             final String msg = QuestsMessages.REWARD_COMMAND_ERROR.toString();
-                            if (msg != null) player.sendMessage(msg.replace("%command%", cmd));
+                            if (msg != null) {
+                                final String errorMessage = msg.replace("%command%", cmd);
+                                // Console rewards run on the global region, but player
+                                // messaging must return to its own entity region on Folia.
+                                ODailyQuests.morePaperLib.scheduling().entitySpecificScheduler(player)
+                                        .run(() -> {
+                                            if (player.isOnline()) player.sendMessage(errorMessage);
+                                        }, null);
+                            }
                         }
                     });
         }

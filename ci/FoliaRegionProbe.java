@@ -118,6 +118,7 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
                 PlayerQuests quests = QuestsManager.getActiveQuests().get(name);
                 require(quests != null && !quests.getQuests().isEmpty(), "missing assigned quests");
                 Progression first = quests.getQuests().values().iterator().next();
+                if (visit == 1) verifyPlayerCommandAndGui(player);
                 int expected = name.equals(A) ? TOTAL_A : TOTAL_B;
                 int rerolls = name.equals(A) ? 2 : 3;
                 if ("initial".equals(phase) && visit == 1) {
@@ -144,6 +145,22 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
                 fail(name, "invalid region ownership or persisted quest state", error);
             }
         }, () -> {}, 5L);
+    }
+
+    /**
+     * Invoke the real player command on its owning Folia region. Verify that
+     * the plugin opens its quest inventory rather than merely returning true.
+     * The network client is connected; this checks command and GUI creation,
+     * not a physical client-originated inventory click packet.
+     */
+    private void verifyPlayerCommandAndGui(Player player) {
+        player.addAttachment(this, "odailyquests.use", true);
+        require(player.performCommand("dquests"), "player quests command was not handled");
+        int slots = player.getOpenInventory().getTopInventory().getSize();
+        require(slots >= 9, "player quests GUI did not open; top slots=" + slots);
+        player.closeInventory();
+        getLogger().info("ODQ_FOLIA_GUI_PASS " + phase + " " + player.getName()
+                + " owner=true");
     }
 
     @EventHandler

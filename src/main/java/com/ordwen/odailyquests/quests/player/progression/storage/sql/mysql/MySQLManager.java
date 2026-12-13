@@ -46,6 +46,7 @@ public class MySQLManager extends SQLManager {
         final HikariConfig hikariConfig = new HikariConfig();
 
         hikariConfig.setMaximumPoolSize(10);
+        hikariConfig.setDriverClassName("com.mysql.cj.jdbc.Driver");
         hikariConfig.setJdbcUrl(this.toUri());
         hikariConfig.setUsername(Database.getUser());
         hikariConfig.setPassword(Database.getPassword());

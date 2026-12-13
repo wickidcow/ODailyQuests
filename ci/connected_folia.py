@@ -18,9 +18,9 @@ source = pathlib.Path(sys.argv[1]).resolve()
 root = pathlib.Path(sys.argv[2]).resolve()
 probe = pathlib.Path(sys.argv[3]).resolve()
 storage = sys.argv[4] if len(sys.argv) > 4 else "SQLite"
-require_storage = storage in ("SQLite", "YAML")
+require_storage = storage in ("SQLite", "YAML", "MySQL")
 if not require_storage:
-    raise ValueError("Fixture storage must be SQLite or YAML")
+    raise ValueError("Fixture storage must be SQLite, YAML or MySQL")
 client_dir = pathlib.Path(__file__).resolve().parent / "connected-client"
 names = ("ODQRegionA", "ODQRegionB")
 players = {}
@@ -78,7 +78,7 @@ jar = list((source / "plugins").glob("ODailyQuests-*.jar"))
 require(len(jar) == 1, "Exactly one candidate plugin JAR is required")
 shutil.copyfile(jar[0], plugins / jar[0].name)
 shutil.copyfile(probe, plugins / "ODQFoliaRegionProbe.jar")
-if storage == "YAML":
+if storage != "SQLite":
     # Use the same pinned client dependencies from the preceding SQLite case
     # rather than redownloading two large JARs or picking newer versions.
     previous = root.parent / "connected-folia-sqlite" / "plugins"
@@ -93,8 +93,19 @@ if storage == "YAML":
             "Unexpected default storage mode in bundled config")
     config_file = plugins / "ODailyQuests" / "config.yml"
     config_file.parent.mkdir(parents=True, exist_ok=True)
-    config_file.write_text(text.replace('storage_mode: "SQLite"', 'storage_mode: "YAML"'),
-                           encoding="utf-8")
+    text = text.replace('storage_mode: "SQLite"', 'storage_mode: "' + storage + '"')
+    if storage == "MySQL":
+        # These are disposable loopback-only CI values, never player/production credentials.
+        fixture_values = (
+            ('name: "MyDatabase"', 'name: "odq_test"'),
+            ('user: "admin"', 'user: "odq_test"'),
+            ('password: "1234"', 'password: "ci_only_test"'),
+            ('port: 3306', 'port: 13306'),
+        )
+        for existing, new in fixture_values:
+            require(text.count(existing) == 1, "Unexpected MySQL config structure: " + existing)
+            text = text.replace(existing, new)
+    config_file.write_text(text, encoding="utf-8")
 else:
     for project in ("ViaVersion", "ViaBackwards"):
         download(project, plugins / (project + ".jar"))
@@ -189,6 +200,9 @@ try:
             for name in names:
                 require(server_log.count("ODQ_FOLIA_PASS " + stage + " " + name) == 1,
                         "Missing or duplicate " + phase + " " + stage + " " + name)
+        for name in names:
+            require(server_log.count("ODQ_FOLIA_GUI_PASS " + phase + " " + name) == 1,
+                    "The real player command did not open its quests GUI for " + name)
         require("ODQ_FOLIA_FAIL" not in server_log, "Region probe detected failure")
         for line in server_log.splitlines():
             require("IllegalStateException: Asynchronous" not in line
@@ -212,7 +226,8 @@ try:
             file.name: sha(file) for file in root.rglob("*.log")
         },
         "scope": "Disposable offline loopback Folia and actual connected wire clients; "
-                 "fixture directly advances one assigned quest state, no natural crafting or GUI click certification."
+                 "fixture advances one assigned quest state and checks an actual player command and open GUI; "
+                 "does not certify natural crafting, inventory click packets or 26.4 Folia."
     }
     (root / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print("PASS: two connected Folia players, distant regions, rapid reconnect and " + storage + " restart")

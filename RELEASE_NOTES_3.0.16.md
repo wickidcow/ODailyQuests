@@ -46,6 +46,17 @@
   are disposable; the CI-only probe is never packaged with the plugin.
 - Fix restoring ranged quest requirements from YAML (e.g. `3-8`), and
   validate scaled fixed requirements consistently for SQL and YAML.
+- Include MySQL Connector/J 26.10.0 as a Paper runtime library and set the
+  explicit JDBC driver class for HikariCP. Test the packaged dependency in
+  JUnit and the real server connection against disposable MySQL 8.4.
+- Reuse the same two distant Folia player sessions to verify MySQL quest
+  advancement, reroll counters and category totals after rapid reconnects
+  and a clean server restart, using a loopback-only temporary database.
+- Exercise the normal `/dquests` player command and confirm that it opens
+  the quests inventory from each player's owning Folia region. The test does
+  not claim actual click-packet or natural crafting progression coverage.
+- Return command-reward error messages to the recipient's entity scheduler;
+  never send a player message from the global-region console callback.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

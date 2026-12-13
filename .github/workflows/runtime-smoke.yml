@@ -274,6 +274,34 @@ jobs:
       - name: Two connected Folia regions — rapid reconnect and YAML restart
         if: matrix.platform == 'folia'
         run: python3 ci/connected_folia.py smoke-server connected-folia-yaml folia-region-probe.jar YAML
+      - name: Start disposable MySQL 8.4 server for Folia test
+        if: matrix.platform == 'folia'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Ephemeral, no mounted production data; exposed only on the runner loopback.
+          docker run --detach --rm --name odq-ci-mysql --publish 127.0.0.1:13306:3306 \
+            -e MYSQL_DATABASE=odq_test -e MYSQL_USER=odq_test \
+            -e MYSQL_PASSWORD=ci_only_test -e MYSQL_ROOT_PASSWORD=ci_only_root \
+            mysql:8.4.13
+          for attempt in $(seq 1 90); do
+            if docker exec -e MYSQL_PWD=ci_only_test odq-ci-mysql \
+                mysql --protocol=tcp --host=127.0.0.1 --user=odq_test \
+                --database=odq_test --silent --skip-column-names \
+                -e 'SELECT 1' 2>/dev/null | grep -qx '1'; then
+              echo 'Disposable MySQL server is ready'
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'MySQL fixture did not start' >&2
+          exit 1
+      - name: Two connected Folia regions — rapid reconnect and MySQL restart
+        if: matrix.platform == 'folia'
+        run: python3 ci/connected_folia.py smoke-server connected-folia-mysql folia-region-probe.jar MySQL
+      - name: Stop disposable MySQL container
+        if: ${{ always() && matrix.platform == 'folia' }}
+        run: docker rm --force odq-ci-mysql || true
       - name: Upload input hashes and runtime logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -293,4 +321,9 @@ jobs:
             connected-folia-yaml/input-sha256.txt
             connected-folia-yaml/clients/*.log
             connected-folia-yaml/receipt.json
+            connected-folia-mysql/initial-server.console.log
+            connected-folia-mysql/restart-server.console.log
+            connected-folia-mysql/input-sha256.txt
+            connected-folia-mysql/clients/*.log
+            connected-folia-mysql/receipt.json
           if-no-files-found: warn
