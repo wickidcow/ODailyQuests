@@ -42,6 +42,8 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
         } catch (ClassNotFoundException missing) {
             throw new IllegalStateException("This fixture must run on Folia", missing);
         }
+        getLogger().info("ODQ_FOLIA_CAPACITY configured_max=" + Bukkit.getMaxPlayers()
+                + " online=" + Bukkit.getOnlinePlayers().size());
         phase = System.getProperty("odq.folia.phase", "");
         if (!phase.equals("initial") && !phase.equals("restart")) {
             throw new IllegalStateException("Unrecognized isolated Folia test phase");

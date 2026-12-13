@@ -110,7 +110,7 @@ with socket.socket() as listener:
 (root / "server.properties").write_text(
     f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\n"
     "white-list=true\nenforce-whitelist=true\nenforce-secure-profile=false\n"
-    "max-players=2\nspawn-protection=0\nview-distance=2\nsimulation-distance=2\n"
+    "max-players=20\nspawn-protection=0\nview-distance=2\nsimulation-distance=2\n"
     "level-type=minecraft:flat\ngenerate-structures=false\n"
     "pause-when-empty-seconds=-1\nenable-rcon=false\nenable-query=false\n"
 )
@@ -135,7 +135,8 @@ def start_clients(phase, cycle, server_log):
             cwd=client_dir, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT)
         procs.append(client)
         clients.append((name, client, output, path))
-    for name, client, output, path in clients:
+        # Folia may count pending login handshakes while checking slot limits.
+        # Authenticate each player before opening the next disposable connection.
         wait(client, path, "ODQ_WIRE_LOGIN 1.21.11 " + name, 90, (server_log,))
     stage = "restart" if phase == "restart" else ("initial" if cycle == 1 else "reconnect")
     for name in names:
