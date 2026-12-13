@@ -58,19 +58,38 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
         if (!name.equals(A) && !name.equals(B)) return;
         int visit = joins.merge(name, 1, Integer::sum);
         online.put(name, player);
-        double x = name.equals(A) ? 0.5 : 4096.5;
-        Location destination = new Location(player.getWorld(), x, 80.0, 0.5);
-        player.teleportAsync(destination).whenComplete((success, failure) -> {
-            if (failure != null || !Boolean.TRUE.equals(success)) {
-                fail(name, "unable to teleport to independent region", failure);
+        getLogger().info("ODQ_FOLIA_JOIN " + name + " visit=" + visit);
+        // Folia has not finished registering the player in its chunk tracker
+        // while PlayerJoinEvent fires. Async teleport *inside* this event can
+        // remove an entity from a loader that has not added it yet.
+        player.getScheduler().runDelayed(this, scheduled -> {
+            if (!player.isOnline()) return;
+            double x = name.equals(A) ? 0.5 : 4096.5;
+            if (Math.abs(player.getLocation().getX() - x) < 8) {
+                placed.put(name, Boolean.TRUE);
+                getLogger().info("ODQ_FOLIA_PLACED " + name + " x=" + player.getLocation().getX());
+                verify(player, visit, 0);
                 return;
             }
-            player.getScheduler().run(this, scheduled -> {
-                if (!player.isOnline()) return;
-                placed.put(name, Boolean.TRUE);
-                verify(player, visit, 0);
-            }, () -> {});
-        });
+            Location destination = new Location(player.getWorld(), x, 80.0, 0.5);
+            try {
+                player.teleportAsync(destination).whenComplete((success, failure) -> {
+                    if (failure != null || !Boolean.TRUE.equals(success)) {
+                        fail(name, "unable to teleport to independent region", failure);
+                        return;
+                    }
+                    player.getScheduler().run(this, rescheduled -> {
+                        if (!player.isOnline()) return;
+                        placed.put(name, Boolean.TRUE);
+                        getLogger().info("ODQ_FOLIA_PLACED " + name
+                                + " x=" + player.getLocation().getX());
+                        verify(player, visit, 0);
+                    }, () -> {});
+                });
+            } catch (Throwable failure) {
+                fail(name, "teleport could not be scheduled", failure);
+            }
+        }, () -> {}, 20L);
     }
 
     private void verify(Player player, int visit, int retries) {
