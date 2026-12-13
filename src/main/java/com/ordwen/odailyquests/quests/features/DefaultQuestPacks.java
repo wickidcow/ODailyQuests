@@ -2,6 +2,7 @@ package com.ordwen.odailyquests.quests.features;
 
 import com.ordwen.odailyquests.ODailyQuests;
 import com.ordwen.odailyquests.events.listeners.integrations.slimefun.SlimefunIntegration;
+import com.ordwen.odailyquests.tools.MainConfigCache;
 import com.ordwen.odailyquests.tools.PluginLogger;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
@@ -159,6 +160,7 @@ public final class DefaultQuestPacks {
         if (changed) {
             try {
                 config.save(file);
+                MainConfigCache.invalidate();
                 PluginLogger.info("Updated built-in daily quest category and pack settings in config.yml.");
             } catch (IOException exception) {
                 PluginLogger.warn("Unable to save default quest pack settings: " + exception.getMessage());
@@ -174,8 +176,8 @@ public final class DefaultQuestPacks {
         return true;
     }
 
-    private static YamlConfiguration mainConfig() {
-        return YamlConfiguration.loadConfiguration(new File(ODailyQuests.INSTANCE.getDataFolder(), "config.yml"));
+    private static FileConfiguration mainConfig() {
+        return MainConfigCache.get();
     }
 
     public static boolean isPackActive(String packKey) {

@@ -11,6 +11,7 @@ import com.ordwen.odailyquests.configuration.integrations.OraxenEnabled;
 import com.ordwen.odailyquests.quests.categories.CategoriesLoader;
 import com.ordwen.odailyquests.quests.player.PlayerQuests;
 import com.ordwen.odailyquests.quests.player.QuestsManager;
+import com.ordwen.odailyquests.tools.MainConfigCache;
 import com.ordwen.odailyquests.tools.PluginLogger;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -77,6 +78,7 @@ public class ReloadService {
 
             /* load configurations */
             ConfigFactory.registerConfigs(plugin.getFilesManager());
+            MainConfigCache.invalidate();
             ODQReloadEvent.call(plugin, ReloadPhase.CONFIGS_LOADED);
 
             /* load database */

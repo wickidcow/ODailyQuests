@@ -2,10 +2,13 @@ package com.ordwen.odailyquests.quests.features;
 
 import com.ordwen.odailyquests.ODailyQuests;
 import com.ordwen.odailyquests.quests.player.PlayerQuests;
+import com.ordwen.odailyquests.tools.AtomicYamlStore;
+import com.ordwen.odailyquests.tools.MainConfigCache;
 import com.ordwen.odailyquests.tools.PluginLogger;
 import com.ordwen.odailyquests.tools.RenewSchedule;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 
@@ -18,6 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /** Optional consecutive-completion streaks stored outside the main progression schema. */
 public final class StreakService {
@@ -38,8 +42,8 @@ public final class StreakService {
         return new File(ODailyQuests.INSTANCE.getDataFolder(), "streaks.yml");
     }
 
-    private static YamlConfiguration config() {
-        return YamlConfiguration.loadConfiguration(new File(ODailyQuests.INSTANCE.getDataFolder(), "config.yml"));
+    private static FileConfiguration config() {
+        return MainConfigCache.get();
     }
 
     private static synchronized void ensureLoaded() {
@@ -63,7 +67,7 @@ public final class StreakService {
     }
 
     public static void recordCompletedPeriod(Player player, PlayerQuests playerQuests) {
-        YamlConfiguration cfg = config();
+        FileConfiguration cfg = config();
         if (!cfg.getBoolean("streak_rewards.enabled", false)) return;
         if (playerQuests == null || playerQuests.getQuests().isEmpty()) return;
 
@@ -73,15 +77,21 @@ public final class StreakService {
         String period = Instant.ofEpochMilli(playerQuests.getTimestamp()).atZone(zone).toLocalDate().toString();
 
         UUID uuid = player.getUniqueId();
-        State old = STATES.getOrDefault(uuid, new State(0, ""));
-        if (period.equals(old.lastPeriod())) return;
-
         boolean completed = playerQuests.getAchievedQuests() >= playerQuests.getQuests().size();
-        int nextStreak = completed ? old.streak() + 1 : 0;
-        STATES.put(uuid, new State(nextStreak, period));
+        final boolean[] updated = {false};
+        final int[] milestone = {0};
+        // Avoid duplicate streak increments for the same period on concurrent region threads.
+        STATES.compute(uuid, (ignored, prior) -> {
+            State old = prior == null ? new State(0, "") : prior;
+            if (period.equals(old.lastPeriod())) return old;
+            int next = completed ? old.streak() + 1 : 0;
+            updated[0] = true;
+            if (completed && next > 0) milestone[0] = next;
+            return new State(next, period);
+        });
+        if (!updated[0]) return;
         saveAsync();
-
-        if (completed && nextStreak > 0) giveMilestoneReward(player, nextStreak, cfg);
+        if (milestone[0] > 0) giveMilestoneReward(player, milestone[0], cfg);
     }
 
     public static int getStreak(UUID uuid) {
@@ -89,7 +99,7 @@ public final class StreakService {
         return STATES.getOrDefault(uuid, new State(0, "")).streak();
     }
 
-    private static void giveMilestoneReward(Player player, int streak, YamlConfiguration cfg) {
+    private static void giveMilestoneReward(Player player, int streak, FileConfiguration cfg) {
         for (String raw : cfg.getStringList("streak_rewards.milestones." + streak + ".commands")) {
             if (raw == null || raw.isBlank()) continue;
             String command = raw.replace("%player%", player.getName()).replace("%streak%", String.valueOf(streak));
@@ -108,10 +118,23 @@ public final class StreakService {
                 yaml.set(base + ".last_period", entry.getValue().lastPeriod());
             }
             try {
-                yaml.save(stateFile());
+                AtomicYamlStore.save(yaml, stateFile());
             } catch (IOException exception) {
                 PluginLogger.error("Unable to save streaks.yml: " + exception.getMessage());
             }
         });
+    }
+    /** Drain pending writes on a clean server shutdown. */
+    public static void flushOnShutdown() {
+        if (loaded && !IO.isShutdown()) saveAsync();
+        IO.shutdown();
+        try {
+            if (!IO.awaitTermination(10, TimeUnit.SECONDS)) {
+                PluginLogger.warn("Streak persistence did not finish before shutdown timeout.");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            PluginLogger.warn("Interrupted while flushing player streaks.");
+        }
     }
 }

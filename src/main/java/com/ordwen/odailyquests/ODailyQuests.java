@@ -48,6 +48,8 @@ import com.ordwen.odailyquests.quests.types.item.VillagerQuest;
 import com.ordwen.odailyquests.quests.types.item.*;
 import com.ordwen.odailyquests.tools.*;
 import com.ordwen.odailyquests.quests.player.QuestsManager;
+import com.ordwen.odailyquests.quests.features.CommunityQuestService;
+import com.ordwen.odailyquests.quests.features.StreakService;
 import com.ordwen.odailyquests.tools.updater.config.ConfigUpdateManager;
 import com.ordwen.odailyquests.tools.updater.database.DatabaseUpdateManager;
 import org.bukkit.Bukkit;
@@ -294,9 +296,14 @@ public final class ODailyQuests extends JavaPlugin {
         }
 
         /* Avoid errors on reload */
-        reloadService.saveConnectedPlayerQuests();
-
-        databaseManager.close();
+        try {
+            if (reloadService != null) reloadService.saveConnectedPlayerQuests();
+        } finally {
+            // Daemon IO workers alone do not guarantee queued snapshots reach disk.
+            StreakService.flushOnShutdown();
+            CommunityQuestService.flushOnShutdown();
+            if (databaseManager != null) databaseManager.close();
+        }
         PluginLogger.info("Plugin is shutting down...");
     }
 

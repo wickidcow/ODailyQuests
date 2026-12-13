@@ -2,14 +2,14 @@ name: Minecraft Compatibility
 
 on:
   push:
-    branches: ['**']
+    branches: ['master']
     paths:
       - 'src/**'
       - 'build.gradle'
       - 'gradle/**'
       - '.github/workflows/compatibility.yml'
   pull_request:
-    branches: ['**']
+    branches: ['master']
     paths:
       - 'src/**'
       - 'build.gradle'

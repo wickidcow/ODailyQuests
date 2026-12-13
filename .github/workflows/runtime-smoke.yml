@@ -2,7 +2,7 @@ name: Isolated Paper runtime smoke
 
 on:
   push:
-    branches: ['**']
+    branches: ['master']
     paths:
       - 'src/**'
       - 'build.gradle'
@@ -10,7 +10,7 @@ on:
       - 'ci/**'
       - '.github/workflows/runtime-smoke.yml'
   pull_request:
-    branches: ['**']
+    branches: ['master']
     paths:
       - 'src/**'
       - 'build.gradle'
@@ -42,7 +42,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: smoke-plugin
-          path: build/libs/ODailyQuests-3.0.15.jar
+          path: build/libs/ODailyQuests-*.jar
           if-no-files-found: error
 
   smoke:
@@ -105,7 +105,7 @@ jobs:
           jq '{id, number, channel, downloads: {"server:default": .downloads."server:default"}}' <<< "$BUILD" | tee smoke-server/paper-build.json
           curl --fail --location --retry 3 -H "User-Agent: $UA" "$URL" -o smoke-server/paper.jar
           printf '%s  %s\n' "$SHA" smoke-server/paper.jar | sha256sum --check
-          cp smoke-plugin/ODailyQuests-3.0.15.jar smoke-server/plugins/
+          cp smoke-plugin/ODailyQuests-*.jar smoke-server/plugins/
           if [[ "$CRATES" != none ]]; then
             if [[ "$NIGHTCORE" == '2.17.0' ]]; then
               # 7.3.0 needs the December 6 NightCore release; Hangar can lag Modrinth.
@@ -173,4 +173,82 @@ jobs:
             connected-crates/server.console.log
             connected-crates/client.console.log
             connected-crates/receipt.json
+          if-no-files-found: warn
+
+  fork-smoke:
+    needs: build
+    name: ${{ matrix.platform }} ${{ matrix.minecraft }} / startup and Doctor
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: purpur
+            minecraft: '26.4'
+          - platform: folia
+            minecraft: '26.3'
+          - platform: leaf
+            minecraft: '26.3'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@v8
+        with:
+          name: smoke-plugin
+          path: smoke-plugin
+      - name: Download official server build into isolated test directory
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          MC: ${{ matrix.minecraft }}
+        run: |
+          set -euo pipefail
+          mkdir -p smoke-server/plugins
+          UA='ODailyQuests-fork-smoke/1.0 (https://github.com/wickidcow/ODailyQuests)'
+          case "$PLATFORM" in
+            purpur)
+              META="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" "https://api.purpurmc.org/v2/purpur/$MC/latest")"
+              MD5="$(jq -er '.md5' <<< "$META")"
+              curl --fail --location --retry 3 -H "User-Agent: $UA" "https://api.purpurmc.org/v2/purpur/$MC/latest/download" -o smoke-server/paper.jar
+              printf '%s  %s\n' "$MD5" smoke-server/paper.jar | md5sum --check
+              ;;
+            folia)
+              BUILDS="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" "https://fill.papermc.io/v3/projects/folia/versions/$MC/builds")"
+              BUILD="$(jq -c 'first(.[] | select(.channel == "STABLE")) // first(.[] | select(.channel == "BETA" or .channel == "ALPHA")) // empty' <<< "$BUILDS")"
+              test -n "$BUILD"
+              URL="$(jq -er '.downloads."server:default".url' <<< "$BUILD")"
+              SHA="$(jq -er '.downloads."server:default".checksums.sha256' <<< "$BUILD")"
+              curl --fail --location --retry 3 -H "User-Agent: $UA" "$URL" -o smoke-server/paper.jar
+              printf '%s  %s\n' "$SHA" smoke-server/paper.jar | sha256sum --check
+              ;;
+            leaf)
+              RELEASE="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" "https://api.github.com/repos/Winds-Studio/Leaf/releases/tags/ver-$MC")"
+              ASSET="$(jq -ce 'first(.assets[] | select(.name | endswith(".jar")))' <<< "$RELEASE")"
+              URL="$(jq -er '.browser_download_url' <<< "$ASSET")"
+              DIGEST="$(jq -er '.digest' <<< "$ASSET")"
+              [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+              curl --fail --location --retry 3 -H "User-Agent: $UA" "$URL" -o smoke-server/paper.jar
+              printf '%s  %s\n' "${DIGEST#sha256:}" smoke-server/paper.jar | sha256sum --check
+              ;;
+            *) echo "Unknown server platform: $PLATFORM" >&2; exit 1 ;;
+          esac
+          cp smoke-plugin/ODailyQuests-*.jar smoke-server/plugins/
+          sha256sum smoke-server/paper.jar smoke-server/plugins/*.jar | tee smoke-server/input-sha256.txt
+      - name: Verify exact Minecraft version, Doctor and clean shutdown
+        env:
+          MC: ${{ matrix.minecraft }}
+        run: python3 ci/paper_smoke.py smoke-server none "$MC"
+      - name: Upload input hashes and runtime logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fork-smoke-${{ matrix.platform }}-${{ matrix.minecraft }}
+          path: |
+            smoke-server/console.log
+            smoke-server/logs/latest.log
+            smoke-server/input-sha256.txt
           if-no-files-found: warn
