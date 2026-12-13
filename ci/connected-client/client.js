@@ -20,9 +20,25 @@ const regionClient = username === 'ODQRegionA' || username === 'ODQRegionB'
 let openWindowId = null
 let guiClickSent = false
 let digSent = false
+let worldReady = false
+let tickTimer = null
 const input = readline.createInterface({ input: process.stdin })
 client.on('login', () => console.log('ODQ_WIRE_LOGIN 1.21.11' + (username === 'ODQCrateProbe' ? '' : ' ' + username)))
-client.on('position', packet => client.write('teleport_confirm', { teleportId: packet.teleportId }))
+client.on('position', packet => {
+  client.write('teleport_confirm', { teleportId: packet.teleportId })
+  if (regionClient && !worldReady) {
+    worldReady = true
+    // Vanilla clients signal when their loading screen has finished, then
+    // delimit player ticks. A bare protocol client can open GUIs but may have
+    // block actions ignored before the player has started simulating.
+    client.write('player_loaded', {})
+    tickTimer = setInterval(() => {
+      if (!closing && !failed) client.write('tick_end', {})
+    }, 50)
+    tickTimer.unref()
+    console.log('ODQ_WIRE_READY ' + username + ' loaded=true')
+  }
+})
 // Real network click, not a Bukkit-synthesized InventoryClickEvent.
 // The CI-only server probe opens the default /dquests menu with Close at slot 36.
 if (regionClient) {
@@ -50,6 +66,7 @@ if (regionClient) {
 client.on('error', error => { failed = true; console.error('ODQ_WIRE_FAIL', String(error)) })
 client.on('kick_disconnect', packet => { failed = true; console.error('ODQ_WIRE_FAIL kick', JSON.stringify(packet)) })
 client.on('end', reason => {
+  if (tickTimer) clearInterval(tickTimer)
   if (!closing) { failed = true; console.error('ODQ_WIRE_FAIL unexpected end', String(reason)) }
   else console.log('ODQ_WIRE_QUIT' + (username === 'ODQCrateProbe' ? '' : ' ' + username))
   input.close()

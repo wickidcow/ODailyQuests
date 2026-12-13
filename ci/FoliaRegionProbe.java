@@ -19,6 +19,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -267,18 +268,37 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
                     "unable to install temporary BREAK quest for connected player");
             mining.put(name, new MineFixture(previous, fixture, progress, target));
             getLogger().info("ODQ_FOLIA_MINE_READY initial " + name
-                    + " " + target.getX() + " " + target.getY() + " " + target.getZ());
+                    + " " + target.getX() + " " + target.getY() + " " + target.getZ()
+                    + " gamemode=" + player.getGameMode() + " flying=" + player.isFlying());
         } catch (Throwable failure) {
             fail(name, "real mining setup failed", failure);
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onBlockDamage(BlockDamageEvent event) {
+        String name = event.getPlayer().getName();
+        MineFixture fixture = mining.get(name);
+        if (fixture != null
+                && fixture.target().getLocation().equals(event.getBlock().getLocation())) {
+            getLogger().info("ODQ_FOLIA_MINE_DAMAGE initial " + name
+                    + " cancelled=" + event.isCancelled());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onBlockBroken(BlockBreakEvent event) {
         Player player = event.getPlayer();
         String name = player.getName();
         MineFixture fixture = mining.get(name);
         if (fixture == null || !fixture.target().getLocation().equals(event.getBlock().getLocation())) return;
+        getLogger().info("ODQ_FOLIA_MINE_EVENT initial " + name
+                + " cancelled=" + event.isCancelled()
+                + " gamemode=" + player.getGameMode());
+        if (event.isCancelled()) {
+            fail(name, "client mining was cancelled by the server", null);
+            return;
+        }
         player.getScheduler().runDelayed(this, task -> {
             try {
                 require(fixture.progress().getAdvancement() == 1,

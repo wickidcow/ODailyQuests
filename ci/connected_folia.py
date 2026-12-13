@@ -150,6 +150,7 @@ def start_clients(phase, cycle, server_log):
         # Folia may count pending login handshakes while checking slot limits.
         # Authenticate each player before opening the next disposable connection.
         wait(client, path, "ODQ_WIRE_LOGIN 1.21.11 " + name, 90, (server_log,))
+        wait(client, path, "ODQ_WIRE_READY " + name + " loaded=true", 45, (server_log,))
     stage = "restart" if phase == "restart" else ("initial" if cycle == 1 else "reconnect")
     # The clients click the actual Close slot in ODailyQuests' window. The
     # plugin listener, not this controller, must report that Bukkit received it.
