@@ -6,6 +6,7 @@ whitelist and the same plugin artifact as the Paper/Purpur/Folia build smoke.
 import hashlib
 import json
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -150,6 +151,27 @@ def start_clients(phase, cycle, server_log):
         # Authenticate each player before opening the next disposable connection.
         wait(client, path, "ODQ_WIRE_LOGIN 1.21.11 " + name, 90, (server_log,))
     stage = "restart" if phase == "restart" else ("initial" if cycle == 1 else "reconnect")
+    # The clients click the actual Close slot in ODailyQuests' window. The
+    # plugin listener, not this controller, must report that Bukkit received it.
+    for name in names:
+        wait(server, server_log, "ODQ_FOLIA_GUI_CLICK_PASS " + stage + " " + name, 120,
+             tuple(item[3] for item in clients))
+    if stage == "initial":
+        targets = {}
+        for name in names:
+            marker = "ODQ_FOLIA_MINE_READY initial " + name
+            wait(server, server_log, marker, 120, tuple(item[3] for item in clients))
+            hits = re.findall(re.escape(marker) + r" (-?\d+) (-?\d+) (-?\d+)", content(server_log))
+            require(len(hits) == 1, "Missing/duplicate world-block target for " + name)
+            targets[name] = hits[0]
+        # Both remote region clients issue genuine Minecraft digging packets.
+        for name, client, output, path in clients:
+            line = "dig " + " ".join(targets[name]) + "\n"
+            client.stdin.write(line.encode("ascii"))
+            client.stdin.flush()
+        for name in names:
+            wait(server, server_log, "ODQ_FOLIA_MINE_PASS initial " + name, 120,
+                 tuple(item[3] for item in clients))
     for name in names:
         wait(server, server_log, "ODQ_FOLIA_PASS " + stage + " " + name, 120,
              tuple(item[3] for item in clients))
@@ -203,6 +225,14 @@ try:
         for name in names:
             require(server_log.count("ODQ_FOLIA_GUI_PASS " + phase + " " + name) == 1,
                     "The real player command did not open its quests GUI for " + name)
+        for stage in stages:
+            for name in names:
+                require(server_log.count("ODQ_FOLIA_GUI_CLICK_PASS " + stage + " " + name) == 1,
+                        "No genuine GUI Close click for " + name + " in stage " + stage)
+        if phase == "initial":
+            for name in names:
+                require(server_log.count("ODQ_FOLIA_MINE_PASS initial " + name) == 1,
+                        "No genuine block break progression for " + name)
         require("ODQ_FOLIA_FAIL" not in server_log, "Region probe detected failure")
         for line in server_log.splitlines():
             require("IllegalStateException: Asynchronous" not in line
@@ -219,6 +249,7 @@ try:
         "players": names, "region_separation_blocks": 4096,
         "stages": ["initial", "rapid-reconnect", "restart"],
         "checks": ["entity-region ownership", "different Folia regions",
+                   "network GUI Close click", "network creative block dig + real BREAK quest progress",
                    "advancement", "reroll counts", "lifetime totals",
                    "category totals", "clean player and server shutdown"],
         "inputs_sha256": inputs,
@@ -226,8 +257,9 @@ try:
             file.name: sha(file) for file in root.rglob("*.log")
         },
         "scope": "Disposable offline loopback Folia and actual connected wire clients; "
-                 "fixture advances one assigned quest state and checks an actual player command and open GUI; "
-                 "does not certify natural crafting, inventory click packets or 26.4 Folia."
+                 "native GUI Close-slot packet and STONE block-dig packet trigger real listeners "
+                 "with temporary fixture assignments restored before persistence. "
+                 "Does not certify natural crafting, quest claim clicks or 26.4 Folia."
     }
     (root / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print("PASS: two connected Folia players, distant regions, rapid reconnect and " + storage + " restart")

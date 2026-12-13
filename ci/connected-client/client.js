@@ -16,9 +16,37 @@ const client = protocol.createClient({
 })
 let closing = false
 let failed = false
+const regionClient = username === 'ODQRegionA' || username === 'ODQRegionB'
+let openWindowId = null
+let guiClickSent = false
+let digSent = false
 const input = readline.createInterface({ input: process.stdin })
 client.on('login', () => console.log('ODQ_WIRE_LOGIN 1.21.11' + (username === 'ODQCrateProbe' ? '' : ' ' + username)))
 client.on('position', packet => client.write('teleport_confirm', { teleportId: packet.teleportId }))
+// Real network click, not a Bukkit-synthesized InventoryClickEvent.
+// The CI-only server probe opens the default /dquests menu with Close at slot 36.
+if (regionClient) {
+  client.on('open_window', packet => {
+    if (openWindowId !== null) return
+    openWindowId = packet.windowId
+    console.log('ODQ_WIRE_GUI_OPEN ' + username + ' window=' + openWindowId)
+  })
+  client.on('window_items', packet => {
+    if (guiClickSent || openWindowId === null || packet.windowId !== openWindowId) return
+    if (!Number.isInteger(packet.stateId)) throw new Error('Missing container state ID')
+    guiClickSent = true
+    client.write('window_click', {
+      windowId: openWindowId,
+      stateId: packet.stateId,
+      slot: 36,
+      mouseButton: 0,
+      mode: 0,
+      changedSlots: [],
+      cursorItem: null
+    })
+    console.log('ODQ_WIRE_GUI_CLICK ' + username + ' slot=36')
+  })
+}
 client.on('error', error => { failed = true; console.error('ODQ_WIRE_FAIL', String(error)) })
 client.on('kick_disconnect', packet => { failed = true; console.error('ODQ_WIRE_FAIL kick', JSON.stringify(packet)) })
 client.on('end', reason => {
@@ -28,6 +56,20 @@ client.on('end', reason => {
   process.exit(failed ? 1 : 0)
 })
 input.on('line', line => {
+  if (regionClient && !digSent && /^dig -?\d+ -?\d+ -?\d+$/.test(line)) {
+    const [x, y, z] = line.split(' ').slice(1).map(Number)
+    if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(z) ||
+        Math.abs(x) > 100000 || y < -64 || y > 319 || Math.abs(z) > 100000) {
+      failed = true
+      client.end('Invalid isolated mine coordinates')
+      return
+    }
+    digSent = true
+    // Creative-mode block break is triggered by START_DIGGING alone.
+    client.write('block_dig', { status: 0, location: { x, y, z }, face: 1, sequence: 1 })
+    console.log('ODQ_WIRE_MINE ' + username + ' ' + x + ' ' + y + ' ' + z)
+    return
+  }
   if (line !== 'quit' || closing) { failed = true; client.end('Invalid fixture command'); return }
   closing = true
   client.end('Disposable crate fixture complete')

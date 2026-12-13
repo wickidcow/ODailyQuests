@@ -52,9 +52,15 @@
 - Reuse the same two distant Folia player sessions to verify MySQL quest
   advancement, reroll counters and category totals after rapid reconnects
   and a clean server restart, using a loopback-only temporary database.
-- Exercise the normal `/dquests` player command and confirm that it opens
-  the quests inventory from each player's owning Folia region. The test does
-  not claim actual click-packet or natural crafting progression coverage.
+- Exercise the real `/dquests` player command on the owning Folia region,
+  then use an actual 1.21.11 client `window_click` packet to activate the
+  quest menu's Close slot. Validate that the plugin's inventory listener
+  cancelled the click and closed the menu without moving or duplicating items.
+- Exercise the native `block_dig` packet on a fixture STONE block in each
+  distant Folia region. A temporary BREAK quest must advance exactly once
+  through the registered block listener; restore the original assignment
+  before any real player progression is saved. This verifies creative-mode
+  packet mining, **not** natural survival crafting or inventory claims.
 - Return command-reward error messages to the recipient's entity scheduler;
   never send a player message from the global-region console callback.
 - No required configuration or database schema migration.

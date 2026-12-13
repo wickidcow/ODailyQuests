@@ -3,16 +3,32 @@ package com.ordwen.odailyquests.probe;
 import com.ordwen.odailyquests.quests.player.PlayerQuests;
 import com.ordwen.odailyquests.quests.player.QuestsManager;
 import com.ordwen.odailyquests.quests.player.progression.Progression;
+import com.ordwen.odailyquests.quests.types.AbstractQuest;
+import com.ordwen.odailyquests.quests.types.item.BreakQuest;
+import com.ordwen.odailyquests.quests.types.shared.BasicQuest;
+import com.ordwen.odailyquests.rewards.Reward;
+import com.ordwen.odailyquests.rewards.RewardType;
+import com.ordwen.odailyquests.commands.interfaces.playerinterface.PlayerQuestsHolder;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.GameMode;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 
@@ -28,6 +44,13 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
     private final Map<String, Player> online = new ConcurrentHashMap<>();
     private final Map<String, Integer> joins = new ConcurrentHashMap<>();
     private final Map<String, Boolean> placed = new ConcurrentHashMap<>();
+    private final Set<String> guiOpened = ConcurrentHashMap.newKeySet();
+    private final Set<String> guiClicked = ConcurrentHashMap.newKeySet();
+    private final Set<String> mineStarted = ConcurrentHashMap.newKeySet();
+    private final Set<String> mineCompleted = ConcurrentHashMap.newKeySet();
+    private final Map<String, MineFixture> mining = new ConcurrentHashMap<>();
+    private record MineFixture(PlayerQuests previous, PlayerQuests fixture,
+                               Progression progress, Block target) {}
     private String phase;
 
     @Override
@@ -117,8 +140,32 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
 
                 PlayerQuests quests = QuestsManager.getActiveQuests().get(name);
                 require(quests != null && !quests.getQuests().isEmpty(), "missing assigned quests");
+                // Each session must receive a real client-originated window-click
+                // packet. Only after the close button is handled can the quest
+                // assignment be temporarily swapped for the mining fixture.
+                if (!guiClicked.contains(name)) {
+                    if (guiOpened.add(name)) verifyPlayerCommandAndGui(player);
+                    if (retries >= 160) {
+                        fail(name, "client window-click packet not processed", null);
+                    } else {
+                        verify(player, visit, retries + 1);
+                    }
+                    return;
+                }
+                require(!(player.getOpenInventory().getTopInventory().getHolder()
+                                instanceof PlayerQuestsHolder),
+                        "real GUI click did not close the quest menu");
+                if ("initial".equals(phase) && visit == 1 && !mineCompleted.contains(name)) {
+                    if (mineStarted.add(name)) beginRealMining(player, quests);
+                    if (retries >= 160) {
+                        fail(name, "client block-dig packet did not progress the BREAK quest", null);
+                    } else {
+                        verify(player, visit, retries + 1);
+                    }
+                    return;
+                }
+
                 Progression first = quests.getQuests().values().iterator().next();
-                if (visit == 1) verifyPlayerCommandAndGui(player);
                 int expected = name.equals(A) ? TOTAL_A : TOTAL_B;
                 int rerolls = name.equals(A) ? 2 : 3;
                 if ("initial".equals(phase) && visit == 1) {
@@ -158,9 +205,99 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
         require(player.performCommand("dquests"), "player quests command was not handled");
         int slots = player.getOpenInventory().getTopInventory().getSize();
         require(slots >= 9, "player quests GUI did not open; top slots=" + slots);
-        player.closeInventory();
-        getLogger().info("ODQ_FOLIA_GUI_PASS " + phase + " " + player.getName()
-                + " owner=true");
+        // Do not close the menu here: the pinned network client will click
+        // its Close button (zero-based slot 36) using a genuine window packet.
+        getLogger().info("ODQ_FOLIA_GUI_PASS " + stageFor(name)
+                + " " + player.getName() + " owner=true");
+    }
+
+    private String stageFor(String name) {
+        if ("restart".equals(phase)) return "restart";
+        return joins.getOrDefault(name, 0) <= 1 ? "initial" : "reconnect";
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onInventoryClick(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        String name = player.getName();
+        if (!name.equals(A) && !name.equals(B)) return;
+        if (!(event.getView().getTopInventory().getHolder() instanceof PlayerQuestsHolder)) return;
+        if (event.getRawSlot() != 36 || !guiOpened.contains(name)) return;
+        try {
+            require(event.isCancelled(), "quest GUI Close click should be cancelled");
+            require(event.getCurrentItem() != null
+                            && event.getCurrentItem().getType() == Material.BARRIER,
+                    "Close item is not the configured BARRIER");
+            require(guiClicked.add(name), "duplicate Close click packet");
+            getLogger().info("ODQ_FOLIA_GUI_CLICK_PASS " + stageFor(name) + " " + name
+                    + " slot=36 cancelled=true");
+        } catch (Throwable failure) {
+            fail(name, "real GUI click failed", failure);
+        }
+    }
+
+    /**
+     * Prepare one disposable BREAK assignment and a real STONE world block.
+     * The Node client must send a block_dig packet to trigger Bukkit's
+     * registered listener; no synthetic BlockBreakEvent is emitted here.
+     */
+    private void beginRealMining(Player player, PlayerQuests previous) {
+        String name = player.getName();
+        try {
+            require(Bukkit.isOwnedByCurrentRegion(player), "mine setup is not region owned");
+            var base = new BasicQuest(901, "ci-mine", "Mine one real stone", "easy",
+                    List.of(), "BREAK", new ItemStack(Material.STONE), 1,
+                    new ItemStack(Material.STONE), "2",
+                    new Reward(RewardType.NONE, 0D, ""),
+                    List.of(), List.of(), false, List.of(), List.of());
+            BreakQuest mineQuest = new BreakQuest(base);
+            mineQuest.getRequiredItems().add(new ItemStack(Material.STONE));
+            Progression progress = new Progression(2, 0D, 0, false);
+            LinkedHashMap<AbstractQuest, Progression> quests = new LinkedHashMap<>();
+            quests.put(mineQuest, progress);
+            PlayerQuests fixture = new PlayerQuests(System.currentTimeMillis(), quests);
+            player.setGameMode(GameMode.CREATIVE);
+            // Freeze the disposable client at its local region while the
+            // controller sends the block-dig packet (it has no movement AI).
+            player.setFlying(true);
+            Location targetLocation = player.getLocation().clone().add(1, 0, 0);
+            Block target = targetLocation.getBlock();
+            target.setType(Material.STONE);
+            require(QuestsManager.getActiveQuests().replace(name, previous, fixture),
+                    "unable to install temporary BREAK quest for connected player");
+            mining.put(name, new MineFixture(previous, fixture, progress, target));
+            getLogger().info("ODQ_FOLIA_MINE_READY initial " + name
+                    + " " + target.getX() + " " + target.getY() + " " + target.getZ());
+        } catch (Throwable failure) {
+            fail(name, "real mining setup failed", failure);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBlockBroken(BlockBreakEvent event) {
+        Player player = event.getPlayer();
+        String name = player.getName();
+        MineFixture fixture = mining.get(name);
+        if (fixture == null || !fixture.target().getLocation().equals(event.getBlock().getLocation())) return;
+        player.getScheduler().runDelayed(this, task -> {
+            try {
+                require(fixture.progress().getAdvancement() == 1,
+                        "actual block break did not increment real quest progression exactly once");
+                require(fixture.target().getType() == Material.AIR,
+                        "the client's creative block-dig packet did not remove STONE");
+                require(!fixture.progress().isAchieved(),
+                        "one of two required stone blocks incorrectly completed the fixture");
+                require(QuestsManager.getActiveQuests().replace(name,
+                        fixture.fixture(), fixture.previous()),
+                        "mining fixture failed to restore the real player quest assignments");
+                mining.remove(name, fixture);
+                require(mineCompleted.add(name), "duplicate mining completion");
+                getLogger().info("ODQ_FOLIA_MINE_PASS initial " + name
+                        + " advancement=1 packet=block_dig");
+            } catch (Throwable failure) {
+                fail(name, "real block dig did not complete through ODailyQuests", failure);
+            }
+        }, () -> fail(name, "mining player entity retired", null), 1L);
     }
 
     @EventHandler
@@ -168,6 +305,8 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
         Player player = event.getPlayer();
         if (!player.getName().equals(A) && !player.getName().equals(B)) return;
         placed.remove(player.getName());
+        guiOpened.remove(player.getName());
+        guiClicked.remove(player.getName());
         online.remove(player.getName(), player);
         getLogger().info("ODQ_FOLIA_QUIT " + player.getName());
     }
