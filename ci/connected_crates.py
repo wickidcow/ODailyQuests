@@ -100,7 +100,9 @@ with server_path.open("wb") as sout, client_path.open("wb") as cout:
         client = subprocess.Popen(["node", str(CLIENT / "client.js"), str(port)], cwd=CLIENT,
                                   stdin=subprocess.PIPE, stdout=cout, stderr=subprocess.STDOUT)
         wait(client, client_path, "ODQ_WIRE_LOGIN 1.21.11", 90, server_path)
-        wait(server, server_path, "ODQ_CRATE_PASS all native pipeline progression cases", 120)
+        # Match the stable marker prefix, not its human-readable explanatory suffix.
+        # The receipt checks ODQ_CRATE_COMPLETION_PASS separately before accepting the run.
+        wait(server, server_path, "ODQ_CRATE_PASS", 120)
         client.stdin.write(b"quit\n")
         client.stdin.flush()
         require(client.wait(timeout=30) == 0, "Wire client failed")
