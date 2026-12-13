@@ -8,6 +8,7 @@ import com.ordwen.odailyquests.quests.player.PlayerQuests;
 import com.ordwen.odailyquests.quests.player.progression.Progression;
 import com.ordwen.odailyquests.quests.player.progression.ProgressionLoader;
 import com.ordwen.odailyquests.quests.player.progression.QuestLoaderUtils;
+import com.ordwen.odailyquests.quests.player.progression.storage.RequiredAmountMatcher;
 import com.ordwen.odailyquests.quests.types.AbstractQuest;
 import com.ordwen.odailyquests.tools.PluginLogger;
 import org.bukkit.entity.Player;
@@ -170,8 +171,7 @@ public class LoadProgressionSQL extends ProgressionLoader {
             Debugger.write("Quest " + questId + " not found; drawing fresh quests.");
             return false;
         }
-        if (!quest.isRandomRequiredAmount()
-                && row.required() != Integer.parseInt(quest.getRequiredAmountRaw())) {
+        if (!RequiredAmountMatcher.matches(quest, row.required())) {
             requiredAmountNotEqual(playerName);
             return false;
         }

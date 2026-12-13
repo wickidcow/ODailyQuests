@@ -1,0 +1,6 @@
+name: ODQFoliaRegionProbe
+version: '1.0.0'
+main: com.ordwen.odailyquests.probe.FoliaRegionProbe
+api-version: '1.21.11'
+folia-supported: true
+depend: [ODailyQuests]

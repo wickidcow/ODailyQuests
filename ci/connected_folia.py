@@ -1,0 +1,226 @@
+"""Loopback-only two-client Folia region and progression restart fixture.
+
+Never reuses production data. Uses an isolated world, offline UUIDs, a strict
+whitelist and the same plugin artifact as the Paper/Purpur/Folia build smoke.
+"""
+import hashlib
+import json
+import pathlib
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+import uuid
+
+source = pathlib.Path(sys.argv[1]).resolve()
+root = pathlib.Path(sys.argv[2]).resolve()
+probe = pathlib.Path(sys.argv[3]).resolve()
+storage = sys.argv[4] if len(sys.argv) > 4 else "SQLite"
+require_storage = storage in ("SQLite", "YAML")
+if not require_storage:
+    raise ValueError("Fixture storage must be SQLite or YAML")
+client_dir = pathlib.Path(__file__).resolve().parent / "connected-client"
+names = ("ODQRegionA", "ODQRegionB")
+players = {}
+procs = []
+inputs = {}
+
+def require(value, message):
+    if not value:
+        raise RuntimeError(message)
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def content(path):
+    return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+
+def wait(process, filename, marker, limit, all_logs=()):
+    deadline = time.monotonic() + limit
+    while time.monotonic() < deadline:
+        logs = [content(filename), *(content(f) for f in all_logs)]
+        require(all("ODQ_FOLIA_FAIL" not in line and "ODQ_WIRE_FAIL" not in line
+                    for line in logs), "Region fixture signaled failure; inspect uploaded logs")
+        if marker in logs[0]:
+            return
+        require(process.poll() is None, "Process exited before " + marker)
+        time.sleep(0.35)
+    raise RuntimeError("Timed out waiting for " + marker)
+
+def end(process):
+    if process is None or process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+def download(project, filename):
+    url = f"https://hangar.papermc.io/api/v1/projects/ViaVersion/{project}/versions/5.12.3/PAPER/download"
+    with urllib.request.urlopen(urllib.request.Request(
+            url, headers={"User-Agent": "ODailyQuests-isolated-folia-probe/1.0"}), timeout=90) as response:
+        filename.write_bytes(response.read())
+
+def player_uuid(name):
+    return str(uuid.UUID(bytes=hashlib.md5(("OfflinePlayer:" + name).encode()).digest(), version=3))
+
+require(not root.exists(), "Refusing to reuse existing Folia test world")
+require(source.resolve() != root, "Source and destination must be separate")
+plugins = root / "plugins"
+plugins.mkdir(parents=True)
+(root / "clients").mkdir()
+shutil.copyfile(source / "paper.jar", root / "paper.jar")
+jar = list((source / "plugins").glob("ODailyQuests-*.jar"))
+require(len(jar) == 1, "Exactly one candidate plugin JAR is required")
+shutil.copyfile(jar[0], plugins / jar[0].name)
+shutil.copyfile(probe, plugins / "ODQFoliaRegionProbe.jar")
+if storage == "YAML":
+    # Use the same pinned client dependencies from the preceding SQLite case
+    # rather than redownloading two large JARs or picking newer versions.
+    previous = root.parent / "connected-folia-sqlite" / "plugins"
+    for project in ("ViaVersion", "ViaBackwards"):
+        source_jar = previous / (project + ".jar")
+        require(source_jar.is_file(), "Missing pinned client dependency from SQLite case")
+        shutil.copyfile(source_jar, plugins / source_jar.name)
+    # The repository's bundled defaults are the server's own config fixture.
+    bundled = pathlib.Path(__file__).resolve().parent.parent / "src/main/resources/config.yml"
+    text = bundled.read_text(encoding="utf-8")
+    require(text.count('storage_mode: "SQLite"') == 1,
+            "Unexpected default storage mode in bundled config")
+    config_file = plugins / "ODailyQuests" / "config.yml"
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    config_file.write_text(text.replace('storage_mode: "SQLite"', 'storage_mode: "YAML"'),
+                           encoding="utf-8")
+else:
+    for project in ("ViaVersion", "ViaBackwards"):
+        download(project, plugins / (project + ".jar"))
+inputs = {file.name: sha(file) for file in [root / "paper.jar", *plugins.glob("*.jar")]}
+(root / "input-sha256.txt").write_text("".join(
+    f"{digest}  {filename}\n" for filename, digest in sorted(inputs.items())), encoding="utf-8")
+(root / "eula.txt").write_text("eula=true\n")
+(root / "whitelist.json").write_text(json.dumps(
+    [{"uuid": player_uuid(name), "name": name} for name in names]) + "\n")
+with socket.socket() as listener:
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+(root / "server.properties").write_text(
+    f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\n"
+    "white-list=true\nenforce-whitelist=true\nenforce-secure-profile=false\n"
+    "max-players=2\nspawn-protection=0\nview-distance=2\nsimulation-distance=2\n"
+    "level-type=minecraft:flat\ngenerate-structures=false\n"
+    "pause-when-empty-seconds=-1\nenable-rcon=false\nenable-query=false\n"
+)
+
+def launch_server(phase):
+    log_path = root / (phase + "-server.console.log")
+    output = log_path.open("wb")
+    process = subprocess.Popen(
+        ["java", "-Dodq.connected.folia.probe=true", "-Dodq.folia.phase=" + phase,
+         "-Xms512M", "-Xmx2G", "-jar", "paper.jar", "--nogui"],
+        cwd=root, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT)
+    procs.append(process)
+    return process, output, log_path
+
+def start_clients(phase, cycle, server_log):
+    clients = []
+    for name in names:
+        path = root / "clients" / f"{phase}-{cycle}-{name}.log"
+        output = path.open("wb")
+        client = subprocess.Popen(
+            ["node", str(client_dir / "client.js"), str(port), name],
+            cwd=client_dir, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT)
+        procs.append(client)
+        clients.append((name, client, output, path))
+    for name, client, output, path in clients:
+        wait(client, path, "ODQ_WIRE_LOGIN 1.21.11 " + name, 90, (server_log,))
+    stage = "restart" if phase == "restart" else ("initial" if cycle == 1 else "reconnect")
+    for name in names:
+        wait(server, server_log, "ODQ_FOLIA_PASS " + stage + " " + name, 120,
+             tuple(item[3] for item in clients))
+    for name, client, output, path in clients:
+        client.stdin.write(b"quit\n")
+        client.stdin.flush()
+    for name, client, output, path in clients:
+        require(client.wait(timeout=40) == 0, "Client did not end cleanly: " + name)
+        output.close()
+        require("ODQ_WIRE_QUIT " + name in content(path), "Client quit missing: " + name)
+    marker_count = cycle if phase == "initial" else 1
+    for name in names:
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            if content(server_log).count("ODQ_FOLIA_QUIT " + name) >= marker_count:
+                break
+            require(server.poll() is None, "Folia exited before all player quits")
+            time.sleep(0.35)
+        else:
+            raise RuntimeError("Server quit event missing: " + name)
+
+def stop_server(server, output, server_log):
+    server.stdin.write(b"stop\n")
+    server.stdin.flush()
+    require(server.wait(timeout=90) == 0, "Folia did not stop cleanly")
+    output.close()
+    require("Stopping server" in content(server_log), "Folia shutdown marker missing")
+
+server = None
+try:
+    server, output, log_path = launch_server("initial")
+    wait(server, log_path, "Done (", 420)
+    require("Starting minecraft server version 26.3" in content(log_path),
+            "Wrong Folia Minecraft version")
+    start_clients("initial", 1, log_path)
+    # This reconnect happens right after both logout saves were queued.
+    start_clients("initial", 2, log_path)
+    stop_server(server, output, log_path)
+
+    server, output, log_path = launch_server("restart")
+    wait(server, log_path, "Done (", 420)
+    start_clients("restart", 1, log_path)
+    stop_server(server, output, log_path)
+
+    for phase, stages in (("initial", ("initial", "reconnect")), ("restart", ("restart",))):
+        server_log = content(root / (phase + "-server.console.log"))
+        for stage in stages:
+            for name in names:
+                require(server_log.count("ODQ_FOLIA_PASS " + stage + " " + name) == 1,
+                        "Missing or duplicate " + phase + " " + stage + " " + name)
+        require("ODQ_FOLIA_FAIL" not in server_log, "Region probe detected failure")
+        for line in server_log.splitlines():
+            require("IllegalStateException: Asynchronous" not in line
+                    and "AsyncCatcher" not in line
+                    and "Thread failed main thread check" not in line,
+                    "Folia reported unsafe thread access")
+    for file in [root / "paper.jar", *plugins.glob("*.jar")]:
+        require(sha(file) == inputs[file.name], "Input JAR was modified: " + file.name)
+    receipt = {
+        "status": "PASS",
+        "source_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        "server": "Folia 26.3", "storage": storage,
+        "wire": "two 1.21.11 clients via ViaVersion/ViaBackwards 5.12.3",
+        "players": names, "region_separation_blocks": 4096,
+        "stages": ["initial", "rapid-reconnect", "restart"],
+        "checks": ["entity-region ownership", "different Folia regions",
+                   "advancement", "reroll counts", "lifetime totals",
+                   "category totals", "clean player and server shutdown"],
+        "inputs_sha256": inputs,
+        "logs_sha256": {
+            file.name: sha(file) for file in root.rglob("*.log")
+        },
+        "scope": "Disposable offline loopback Folia and actual connected wire clients; "
+                 "fixture directly advances one assigned quest state, no natural crafting or GUI click certification."
+    }
+    (root / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    print("PASS: two connected Folia players, distant regions, rapid reconnect and " + storage + " restart")
+finally:
+    for process in reversed(procs):
+        end(process)
+    for file in sorted(root.glob("*-server.console.log")):
+        print("--- " + file.name + " (tail) ---", flush=True)
+        print("\n".join(content(file).splitlines()[-65:]), flush=True)
+    for file in sorted((root / "clients").glob("*.log")):
+        print("--- " + file.name + " ---", flush=True)
+        print(content(file), flush=True)

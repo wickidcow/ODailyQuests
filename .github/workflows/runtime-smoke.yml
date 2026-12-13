@@ -249,6 +249,31 @@ jobs:
         env:
           MC: ${{ matrix.minecraft }}
         run: python3 ci/paper_smoke.py smoke-server none "$MC"
+      - name: Set up Node for two disposable Folia clients
+        if: matrix.platform == 'folia'
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install pinned 1.21.11 wire client
+        if: matrix.platform == 'folia'
+        working-directory: ci/connected-client
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Compile CI-only Folia dual-region probe
+        if: matrix.platform == 'folia'
+        shell: bash
+        run: |
+          set -euo pipefail
+          CP="$(find smoke-server -type f -name '*.jar' -printf '%p:' | sed 's/:$//')"
+          mkdir -p folia-probe-classes
+          javac --release 21 -cp "$CP" -d folia-probe-classes ci/FoliaRegionProbe.java
+          cp ci/folia-probe-plugin.yml folia-probe-classes/plugin.yml
+          jar --create --file folia-region-probe.jar -C folia-probe-classes .
+      - name: Two connected Folia regions — rapid reconnect and SQLite restart
+        if: matrix.platform == 'folia'
+        run: python3 ci/connected_folia.py smoke-server connected-folia-sqlite folia-region-probe.jar SQLite
+      - name: Two connected Folia regions — rapid reconnect and YAML restart
+        if: matrix.platform == 'folia'
+        run: python3 ci/connected_folia.py smoke-server connected-folia-yaml folia-region-probe.jar YAML
       - name: Upload input hashes and runtime logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -258,4 +283,14 @@ jobs:
             smoke-server/console.log
             smoke-server/logs/latest.log
             smoke-server/input-sha256.txt
+            connected-folia-sqlite/initial-server.console.log
+            connected-folia-sqlite/restart-server.console.log
+            connected-folia-sqlite/input-sha256.txt
+            connected-folia-sqlite/clients/*.log
+            connected-folia-sqlite/receipt.json
+            connected-folia-yaml/initial-server.console.log
+            connected-folia-yaml/restart-server.console.log
+            connected-folia-yaml/input-sha256.txt
+            connected-folia-yaml/clients/*.log
+            connected-folia-yaml/receipt.json
           if-no-files-found: warn

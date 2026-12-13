@@ -7,6 +7,7 @@ import com.ordwen.odailyquests.quests.types.AbstractQuest;
 import com.ordwen.odailyquests.quests.player.PlayerQuests;
 import com.ordwen.odailyquests.quests.player.progression.Progression;
 import com.ordwen.odailyquests.quests.player.progression.QuestLoaderUtils;
+import com.ordwen.odailyquests.quests.player.progression.storage.RequiredAmountMatcher;
 import com.ordwen.odailyquests.files.implementations.ProgressionFile;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -125,7 +126,7 @@ public class LoadProgressionYAML extends ProgressionLoader {
 
         if (questsSection == null) {
             handleMissingQuests(playerName);
-            return quests;
+            return null;
         }
 
         for (String key : questsSection.getKeys(false)) {
@@ -152,7 +153,7 @@ public class LoadProgressionYAML extends ProgressionLoader {
                 return null;
             }
 
-            if (!quest.isRandomRequired() && requiredAmount != Integer.parseInt(quest.getRequiredAmountRaw())) {
+            if (!RequiredAmountMatcher.matches(quest, requiredAmount)) {
                 requiredAmountNotEqual(playerName);
                 return null;
             }

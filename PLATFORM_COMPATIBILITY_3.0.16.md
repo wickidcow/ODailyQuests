@@ -12,7 +12,7 @@ require a Java 25 runtime, even though the plugin targets Java 21 bytecode.
 | Paper | 26.3 | API compile, runtime smoke, connected ExcellentCrates 7.3 pipeline | PASS (c775a5e) |
 | Paper | 26.4 | API compile + alpha server startup/Doctor | PASS, experimental (c775a5e) |
 | Purpur | 26.4 | Experimental vendor server startup/Doctor | PASS, experimental (c775a5e) |
-| Folia | 26.3 | Official server startup/Doctor | PASS (c775a5e); connected regions not tested |
+| Folia | 26.3 | Official startup/Doctor (8a19d2f); two-client SQLite/YAML lifecycle now added | Startup PASS; connected tests pending CI |
 | Folia | 26.4 | No official published build confirmed | Not yet testable |
 | Leaf | 26.3 | Experimental vendor release startup/Doctor, with first-launch bootstrap | PASS, experimental (c775a5e) |
 | Leaf | 26.4 | No official published build confirmed | Not yet testable |
@@ -47,14 +47,15 @@ https://github.com/Winds-Studio/Leaf/releases .
 
 ## Evidence
 
-Previous complete CI on PR #15 commit `c775a5e`:
-- Build and JUnit: https://github.com/wickidcow/ODailyQuests/actions/runs/49133085644
+Latest completed CI on PR #15 commit `8a19d2f`:
+- Build and JUnit: https://github.com/wickidcow/ODailyQuests/actions/runs/49141266604
 - Paper API matrix (1.21.11, 26.2, 26.3, 26.4):
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49133085615
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49141266627
 - Real-server startup/Doctor, Leaf bootstrap, Folia 26.3 and connected
-  ExcellentCrates: https://github.com/wickidcow/ODailyQuests/actions/runs/49133085683
+  ExcellentCrates: https://github.com/wickidcow/ODailyQuests/actions/runs/49141266595
 
-New candidate tests must be rerun before merging this additional patch.
+The two-client Folia lifecycle fixture and range-restoration fixes are new;
+CI must rerun on the next candidate commit before making any new claims.
 
 ## Additional persistence hardening (unverified candidate patch)
 
@@ -67,8 +68,8 @@ New candidate tests must be rerun before merging this additional patch.
 - Isolated JUnit tests cover snapshot immutability, FIFO ordering, and YAML
   round trips. **Full restart/rapid-reconnect tests for SQL and Folia remain
   outstanding**; current smoke tests alone do not certify them.
-- Only the previously verified SHA `7fb38f9` has completed the full platform
-  matrix. Check the new PR head's CI separately before promotion.
+- Earlier persistence changes have passed the matrix on `8a19d2f`.
+  The new two-client Folia and YAML-range changes require their own CI pass.
 
 ## Region-safe login and reconnect hardening (pending CI)
 
@@ -85,6 +86,25 @@ New candidate tests must be rerun before merging this additional patch.
 - **These changes are candidates until the new PR head passes CI.** A
   connected multi-region Folia player test and rapid-reconnect/restart
   on actual test copies are still required for production certification.
+
+## Two-player Folia 26.3 lifecycle fixture (candidate)
+
+The existing `fork-smoke` Folia job reuses its downloaded server JAR,
+compiles a **test-only** plugin and connects two whitelisted 1.21.11 wire
+clients (ViaVersion/ViaBackwards 5.12.3). Each player is teleported to
+a different region 4096 blocks apart. Checks run through the player's
+entity scheduler and assert `Bukkit.isOwnedByCurrentRegion(player)`
+is true and the other player's region is not owned by that thread.
+
+Each player changes one assigned quest's advancement, reroll count and
+lifetime/category totals. Both disconnect and rapidly reconnect, then the
+server restarts and they reconnect again. All values must match after
+each reload in **both SQLite and YAML storage modes**. Test artifacts
+include client/server logs, pinned input hashes and a result receipt.
+
+The fixture does **not** claim natural crafting input, a normal GUI
+click, MySQL persistence or Minecraft 26.4 Folia availability. Failures
+must block release until analyzed.
 
 ## Owner acceptance checklist
 

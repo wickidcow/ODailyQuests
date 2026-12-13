@@ -40,6 +40,12 @@
   as an empty player database.
 - Add tests for login-session fencing, SQLite row/category round trips,
   malformed progression files, and stable YAML player snapshots.
+- Add isolated two-client Folia 26.3 region-ownership tests: two genuine
+  network clients 4096 blocks apart, fast logout/reconnect, and full server
+  restart using SQLite and YAML separately. Test worlds, databases and clients
+  are disposable; the CI-only probe is never packaged with the plugin.
+- Fix restoring ranged quest requirements from YAML (e.g. `3-8`), and
+  validate scaled fixed requirements consistently for SQL and YAML.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are
