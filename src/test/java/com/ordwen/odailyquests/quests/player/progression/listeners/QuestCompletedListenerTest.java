@@ -38,4 +38,18 @@ class QuestCompletedListenerTest {
         assertFalse(QuestCompletedListener.isCurrentAssignment(active, null, current));
         assertFalse(QuestCompletedListener.isCurrentAssignment(active, quest, null));
     }
+    @Test
+    void explicitMoneyRefusalCanRollbackProvisionalCompletionWithoutLosingProgress() {
+        Progression progress = new Progression(5, 12.5D, 5, false);
+        progress.setSelectedRequiredIndex(2);
+        progress.setAchieved();
+        assertTrue(progress.isAchieved());
+        progress.rollbackRejectedAchievement();
+        assertFalse(progress.isAchieved());
+        assertEquals(5, progress.getAdvancement());
+        assertEquals(5, progress.getRequiredAmount());
+        assertEquals(12.5D, progress.getRewardAmount());
+        assertEquals(2, progress.getSelectedRequiredIndex());
+    }
+
 }

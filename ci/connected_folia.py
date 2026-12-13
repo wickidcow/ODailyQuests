@@ -24,6 +24,7 @@ if not require_storage:
     raise ValueError("Fixture storage must be SQLite, YAML or MySQL")
 client_dir = pathlib.Path(__file__).resolve().parent / "connected-client"
 names = ("ODQRegionA", "ODQRegionB")
+load_names = tuple("ODQLoad0" + str(i) for i in range(10)) if storage == "SQLite" else ()
 players = {}
 procs = []
 inputs = {}
@@ -130,7 +131,8 @@ inputs = {file.name: sha(file) for file in [root / "paper.jar", *plugins.glob("*
     f"{digest}  {filename}\n" for filename, digest in sorted(inputs.items())), encoding="utf-8")
 (root / "eula.txt").write_text("eula=true\n")
 (root / "whitelist.json").write_text(json.dumps(
-    [{"uuid": player_uuid(name), "name": name} for name in names]) + "\n")
+    [{"uuid": player_uuid(name), "name": name}
+     for name in (*names, *load_names)]) + "\n")
 with socket.socket() as listener:
     listener.bind(("127.0.0.1", 0))
     port = listener.getsockname()[1]
@@ -151,6 +153,39 @@ def launch_server(phase):
         cwd=root, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT)
     procs.append(process)
     return process, output, log_path
+
+def run_bounded_region_load(server, server_log):
+    # A and B remain connected. Ten more clients occupy remote Folia owner
+    # regions; tick measurement starts after *all* have clicked their quest
+    # GUIs. It is a smoke baseline rather than a production TPS benchmark.
+    extra = []
+    for name in load_names:
+        path = root / "clients" / ("load-" + name + ".log")
+        output = path.open("wb")
+        client = subprocess.Popen(
+            ["node", str(client_dir / "client.js"), str(port), name],
+            cwd=client_dir, stdin=subprocess.PIPE,
+            stdout=output, stderr=subprocess.STDOUT)
+        procs.append(client)
+        extra.append((name, client, output, path))
+        wait(client, path, "ODQ_WIRE_LOGIN 1.21.11 " + name, 90, (server_log,))
+        wait(client, path, "ODQ_WIRE_READY " + name + " loaded=true", 45, (server_log,))
+    paths = tuple(item[3] for item in extra)
+    for name, client, output, path in extra:
+        wait(server, server_log, "ODQ_FOLIA_LOAD_CLICK_PASS " + name, 120, paths)
+        wait(server, server_log, "ODQ_FOLIA_LOAD_PASS " + name + " ticks=80", 180, paths)
+    # Keep all 12 clients online for all regions' full sample window.
+    for name, client, output, path in extra:
+        client.stdin.write(b"quit\n")
+        client.stdin.flush()
+    for name, client, output, path in extra:
+        require(client.wait(timeout=40) == 0, "Load client did not quit cleanly: " + name)
+        output.close()
+        require("ODQ_WIRE_QUIT " + name in content(path),
+                "Load client wire shutdown missing " + name)
+        wait(server, server_log, "ODQ_FOLIA_LOAD_QUIT " + name, 60)
+    print("PASS: 12 concurrent Folia players, 10 region tick probes, "
+          "real GUI close clicks, 80 samples per probe", flush=True)
 
 def start_clients(phase, cycle, server_log):
     clients = []
@@ -254,6 +289,8 @@ def start_clients(phase, cycle, server_log):
     for name in names:
         wait(server, server_log, "ODQ_FOLIA_PASS " + stage + " " + name, 120,
              tuple(item[3] for item in clients))
+    if stage == "initial" and storage == "SQLite":
+        run_bounded_region_load(server, server_log)
     for name, client, output, path in clients:
         client.stdin.write(b"quit\n")
         client.stdin.flush()
@@ -342,12 +379,38 @@ try:
                     "Folia reported unsafe thread access")
     for file in [root / "paper.jar", *plugins.glob("*.jar")]:
         require(sha(file) == inputs[file.name], "Input JAR was modified: " + file.name)
+    load_baseline = {}
+    if storage == "SQLite":
+        initial_log = content(root / "initial-server.console.log")
+        for name in load_names:
+            matches = re.findall(
+                re.escape("ODQ_FOLIA_LOAD_PASS " + name)
+                + r" ticks=80 p95_ms=([0-9.]+) max_ms=([0-9.]+)",
+                initial_log)
+            require(len(matches) == 1,
+                    "Missing or duplicate region latency metrics for " + name)
+            require(initial_log.count("ODQ_FOLIA_LOAD_CLICK_PASS " + name) == 1,
+                    "Missing native GUI Close click for load player " + name)
+            require(initial_log.count("ODQ_FOLIA_LOAD_QUIT " + name) == 1,
+                    "Load client did not cleanly quit " + name)
+            load_baseline[name] = {
+                "p95_tick_interval_ms": float(matches[0][0]),
+                "max_tick_interval_ms": float(matches[0][1])
+            }
     receipt = {
         "status": "PASS",
         "source_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
         "server": "Folia 26.3", "storage": storage,
         "wire": "two 1.21.11 clients via ViaVersion/ViaBackwards 5.12.3",
         "players": names, "region_separation_blocks": 4096,
+        "bounded_load": {
+            "simultaneous_connected_players": 12 if storage == "SQLite" else 0,
+            "extra_region_clients": len(load_names),
+            "samples_per_region": 80 if storage == "SQLite" else 0,
+            "measurements": load_baseline,
+            "scope": "Entity-owner scheduler tick intervals only; not global TPS "
+                     "or measured production capacity"
+        },
         "stages": ["initial", "rapid-reconnect", "restart"],
         "checks": ["entity-region ownership", "different Folia regions",
                    "network GUI Close click", "network creative block dig + real BREAK quest progress",
@@ -359,7 +422,8 @@ try:
                    "successful paid reroll withdraws exactly 7.0",
                    "genuine GET money claim deposits exactly 12.5 once",
                    "advancement", "reroll counts", "lifetime totals",
-                   "category totals", "clean player and server shutdown"],
+                   "category totals", "clean player and server shutdown",
+                   "SQLite-only bounded 12-player region tick baseline"],
         "inputs_sha256": inputs,
         "logs_sha256": {
             file.name: sha(file) for file in root.rglob("*.log")

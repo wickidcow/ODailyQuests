@@ -14,6 +14,7 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -26,6 +27,10 @@ final class FixtureEconomy implements InvocationHandler {
     private final Map<String, Double> balances = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> withdrawals = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> deposits = new ConcurrentHashMap<>();
+    private final Map<String, AtomicInteger> deniedDeposits = new ConcurrentHashMap<>();
+    private final Map<String, AtomicInteger> deniedWithdrawals = new ConcurrentHashMap<>();
+    private final Set<String> rejectNextDeposit = ConcurrentHashMap.newKeySet();
+    private final Set<String> rejectNextWithdrawal = ConcurrentHashMap.newKeySet();
     private final Economy service;
 
     private FixtureEconomy() {
@@ -53,6 +58,22 @@ final class FixtureEconomy implements InvocationHandler {
 
     synchronized double balance(String player) {
         return balances.getOrDefault(player, 100D);
+    }
+
+    void denyNextDeposit(String player) {
+        rejectNextDeposit.add(player);
+    }
+
+    void denyNextWithdrawal(String player) {
+        rejectNextWithdrawal.add(player);
+    }
+
+    int deniedDepositCount(String player) {
+        return count(deniedDeposits, player);
+    }
+
+    int deniedWithdrawalCount(String player) {
+        return count(deniedWithdrawals, player);
     }
 
     int withdrawals(String player) {
@@ -83,6 +104,16 @@ final class FixtureEconomy implements InvocationHandler {
             throw new IllegalArgumentException("Invalid test-only Vault transaction");
         }
         double previous = balance(user);
+        if (delta > 0D && rejectNextDeposit.remove(user)) {
+            deniedDeposits.computeIfAbsent(user, key -> new AtomicInteger()).incrementAndGet();
+            return new EconomyResponse(delta, previous,
+                    EconomyResponse.ResponseType.FAILURE, "CI fixture rejected first deposit");
+        }
+        if (delta < 0D && rejectNextWithdrawal.remove(user)) {
+            deniedWithdrawals.computeIfAbsent(user, key -> new AtomicInteger()).incrementAndGet();
+            return new EconomyResponse(-delta, previous,
+                    EconomyResponse.ResponseType.FAILURE, "CI fixture rejected first withdrawal");
+        }
         if (previous + delta < 0D) {
             return new EconomyResponse(Math.abs(delta), previous,
                     EconomyResponse.ResponseType.FAILURE, "Insufficient funds");

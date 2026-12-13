@@ -1,129 +1,83 @@
-# ODailyQuests 3.0.16 — platform verification candidate
+# ODailyQuests 3.0.16 — platform verification and remaining release gates
 
-Minimum supported Minecraft **1.21.11**; the plugin retains Java **21**
-classfile bytecode (classfile major 65). Minecraft 26.x server builds use
-Java **25** at runtime.
+Minimum server version: Minecraft **1.21.11**. Plugin output targets
+Java **21** bytecode; Minecraft 26.x server runtimes use Java **25**.
 
-## Latest fully verified head — `e3dd2a2` (13 December 2026)
+## Last fully verified production candidate: `2969f52` — December 13, 2026
 
-| Server | Tested version | Evidence | Status |
+| Platform | Actual runtime | Verification | Result |
 | --- | --- | --- | --- |
-| Paper | 1.21.11 | Java 21 server startup, Doctor, ExcellentCrates 6.6.1 | PASS |
-| Paper | 26.3 | Native connected-player ExcellentCrates 7.3 + reward deduplication | PASS |
-| Paper | 26.4 | API compile, experimental server startup/Doctor, crate 7.3 | PASS (experimental) |
+| Paper | 1.21.11 | Java 21 startup/Doctor, ExcellentCrates 6.6.1 | PASS |
+| Paper | 26.3 | Connected-player native ExcellentCrates 7.3, quest reward safety, actual 3.0.15→3.0.16 YAML and SQLite upgrade | PASS |
+| Paper | 26.4 | Primary API compile, experimental server startup/Doctor, 7.3 crate integration | PASS (experimental) |
 | Purpur | 26.4 | Experimental vendor build startup/Doctor | PASS (experimental) |
-| Folia | 26.3 | Two real connected 1.21.11 players in different regions, 4,096 blocks apart; native GUI click, creative stone break, GET claim + exactly-one command reward, reroll choice/one-quest clicks; SQLite, YAML and MySQL 8.4 rapid reconnect/restart persistence | PASS |
-| Folia | 26.4 | No direct 26.4 Folia runtime job | NOT TESTED |
-| Leaf | 26.3 | Vendor release startup/Doctor and two-stage launcher bootstrap | PASS (experimental) |
-| Leaf | 26.4 | No direct 26.4 Leaf runtime job | NOT TESTED |
+| Folia | 26.3 | Two independent region players and real 1.21.11 client GUI, crafting and digging actions; SQLite/YAML/MySQL 8.4 reconnect and restart; pinned VaultUnlocked 2.21.0 API payouts | PASS |
+| Leaf | 26.3 | Vendor server startup/Doctor and plugin bootstrap | PASS (experimental) |
+| Folia | 26.4 | Vendor-specific runtime not tested | NOT VERIFIED |
+| Leaf | 26.4 | Vendor-specific runtime not tested | NOT VERIFIED |
 
-Verified CI for commit `5775b68`:
-- Build/JUnit and candidate JAR: https://github.com/wickidcow/ODailyQuests/actions/runs/49154473363
-- API compilation for 1.21.11, 26.2, 26.3 and 26.4 (one rate-limited
-  Maven Central download was retried as a single job and passed):
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49154473341
-- **10/10 runtime jobs PASS**:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49154473351
-- Folia two-player client/server logs and per-storage receipts:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49154473351/artifacts/16693098510
-
-All player data in CI belongs to fresh disposable offline/loopback test
-worlds. The Folia fixture is **test-only**, not bundled with the published
-ODailyQuests plugin.
-
-## Verified connected-player survival crafting (Folia 26.3)
-
-The same two 1.21.11 network clients are tested on Folia 26.3 in **SURVIVAL**
-mode with a genuine 3×3 workbench and the vanilla OAK_LOG → four
-OAK_PLANKS recipe. The CI-only plugin puts one real log into the crafting
-matrix. The client must click the result slot through a real
-`window_click` packet; neither the craft attempt nor the completion event
-is synthesized by the test.
-
-Two clicks are required: the first is deliberately cancelled at
-`CraftItemEvent`, and the test asserts that the log remains, progression
-stays zero, and no command reward is delivered. The second click must
-consume one log, generate precisely four planks, advance an actual CRAFT
-quest by four, and produce **exactly one** completion event and command
-reward. The temporary quest is restored before the existing initial →
-rapid reconnect → server restart checks for SQLite, YAML and MySQL 8.4.
-
-These tests **passed on `5775b68`** for two remote Folia players on
-SQLite, YAML and MySQL 8.4. They do not cover every crafting recipe,
-crafting-table interactions
-where the client places all ingredients by hand, connected third-party
-economy settlement, or Folia/Leaf **26.4** runtime.
-
-## Candidate: actual released v3.0.15 → v3.0.16 upgrade (pending CI)
-
-The isolated stable Paper 26.3 job now runs the **published v3.0.15 JAR**
-and verifies its release asset SHA-256, rather than preparing simulated
-v3.0.15 database rows. A connected Minecraft 1.21.11 client receives
-real daily quests from that JAR. A test-only probe snapshots quest
-identifiers, requirements, completed flags, advancements, resolved reward
-amounts, selected-required indexes, timestamp, rerolls and lifetime/
-category totals, then quits to force actual old-version persistence.
-
-A byte-for-byte backup of the old plugin data directory is made **before**
-replacing only the old plugin JAR with v3.0.16. The same client reconnects
-to the **same world and original configuration**, and the new plugin must
-load all values identically. The fixture also verifies an owner's custom
-config comment survives and the backup is unchanged. Two separate
-test worlds check **YAML and SQLite**. MySQL cross-version migration and
-production-specific addon configs remain future acceptance work.
-
-This is **pending current-commit CI**; do not claim a live upgrade passed
-until the isolated logs and result receipts confirm it. This fixture
-does not read or write AlbionMC production data.
-
-## Owner acceptance before publication
-
-Back up `plugins/ODailyQuests/` and verify representative crafting,
-rewards/economy integrations, quest renewal and reload on an isolated
-copy of the server with its actual addon suite. Keep the PR in draft
-until new-head CI, acceptance tests and owner notes are reviewed.
-No server production data is to be modified by the test fixture.
-
-Vendor references: https://papermc.io/downloads/paper ,
-https://papermc.io/downloads/folia ,
-https://purpurmc.org/downloads ,
-https://github.com/Winds-Studio/Leaf/releases .
-
-## Current verified candidate, real old-version upgrades
-
-The actual released **v3.0.15** JAR (release SHA-256 pinned) and the
-**v3.0.16** candidate were run sequentially against the **same**
-disposable stable Paper 26.3 world and player UUID. Old player quest
-identities, requirements, advancements, reward amounts, category totals,
-daily rerolls, timestamps and the original config were preserved, with
-byte-for-byte pre-upgrade backups, on **YAML and SQLite**.
-
-All three CI workflows passed on `e3dd2a2`:
-- Build: https://github.com/wickidcow/ODailyQuests/actions/runs/49156108536
-- Minecraft 1.21.11, 26.2, 26.3, 26.4 API/bytecode:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49156108516
-- 10/10 runtime jobs, including real YAML/SQLite old-JAR upgrades:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49156108523
-- Actual old-to-new player-state receipts:
+Verified CI for `2969f52`:
+- Build, JUnit, production JAR: https://github.com/wickidcow/ODailyQuests/actions/runs/49173940783
+- Paper API compilation for 1.21.11, 26.2, 26.3 and 26.4:
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49173940758
+- **10/10 runtime jobs**:
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49173940786
+- Folia client/server logs and SQLite/YAML/MySQL receipts:
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49173940786/artifacts/16701437760
+- Released 3.0.15 to candidate 3.0.16 YAML/SQLite old-JAR upgrade:
   https://github.com/wickidcow/ODailyQuests/actions/runs/49156108523/artifacts/16694301136
 
-## Pending this next CI run: official Vault bridge and charged rerolls
+The Folia connected-player checks verify actual client-originated quest-menu
+Close clicks, GET claims, daily rerolls, creative stone digging, SURVIVAL
+OAK_LOG→OAK_PLANKS crafting, canceled crafting preserving ingredients,
+exactly-once command rewards, and pinned VaultUnlocked 2.21.0 MONEY
+rewards and paid rerolls. Two separate regions run 4,096 blocks apart.
+The Vault economy **provider** in CI is deliberately in-memory and disposable,
+not a real persisted economy plugin.
 
-Folia 26.3 loads an official **VaultUnlocked 2.21.0** plugin JAR,
-pinned by SHA-512 from the Modrinth API. A **CI-only** `Economy`
-service registers with Bukkit's real Vault service manager; no real
-player account, provider database, or economy transactions are involved.
+## New candidate (pending its own CI)
 
-A real connected player reroll GUI must charge exactly **7.00** once,
-and a second real GET quest menu click must deposit **12.50 MONEY**
-once, from an initial test balance of **100.00** to **105.50**.
-These two-player checks run on independent Folia regions against
-SQLite, YAML and MySQL 8.4 with original quest assignments restored
-before each persistence test. **Do not claim they pass until current-head
-CI confirms them.** Passing this bridge test does not certify a
-particular external economy provider or production financial balance.
+- MONEY quest payouts now inspect the Vault `EconomyResponse` rather than
+  blindly treating all deposit calls as successful. A definite refusal
+  cancels completion, rolls back the provisional achieved flag and leaves
+  all achievement counters unchanged so the player can retry later.
+- If a provider throws during a deposit, its outcome is ambiguous. The
+  completion is blocked against automatic retry and a conspicuous log
+  requests administrator balance reconciliation. Do **not** automatically
+  repeat a transaction that may already have been applied.
+- Refunds for failed paid rerolls now check the returned transaction result
+  and surface failures/unknown outcomes rather than silently dropping money.
+  Non-finite reroll amounts are rejected.
+- The existing real-client Vault test now deliberately rejects the first
+  paid reroll withdrawal and the first MONEY reward deposit. It asserts
+  no lost money or daily allowance, no false completed quest/counters and
+  a successful second native claim that pays exactly once.
+- A **SQLite-only bounded 12-player Folia load smoke** adds ten extra
+  whitelisted network clients to the two functional players. Each enters
+  its own owner region, opens/closes a real quest GUI, then samples 80
+  one-tick entity-scheduler intervals after a shared readiness barrier.
+  CI records per-region p95/worst intervals. This is a **comparative**
+  baseline, **not** global TPS or a claim of capacity under real
+  AlbionMC world/machine/addon load.
 
-The published v3.0.15 `plugin.yml` does **not** declare a MySQL
-JDBC driver. That driver was added in this v3.0.16 candidate; a clean,
-unmodified v3.0.15 MySQL upgrade remains unverified. The existing
-v3.0.16-to-v3.0.16 MySQL reconnect/restart checks did pass.
+These tests are **pending until the new-head CI confirms success**.
+The load fixture is disabled for YAML/MySQL to keep the costly matrix
+bounded. Every environment is fresh, loopback-only, offline/whitelisted,
+with CI-only probe classes not packaged inside the production plugin JAR.
+
+## Remaining acceptance limits
+
+The published v3.0.15 plugin descriptor does not supply MySQL Connector/J;
+3.0.16 adds it. Real v3.0.15→3.0.16 **YAML and SQLite** upgrades passed,
+but an unmodified old-version **MySQL** upgrade has not been demonstrated.
+The 3.0.16-only MySQL persistence tests are not equivalent to that migration.
+
+Direct Folia/Leaf **26.4** runtime verification still requires those
+vendors' actual builds. High-player-load tests on a representative
+world and a persisted third-party economy integration require isolated
+owner acceptance. Always back up `plugins/ODailyQuests/` before upgrading;
+never run these fixtures on AlbionMC production.
+
+Official vendor references: https://papermc.io/downloads/paper ,
+https://papermc.io/downloads/folia , https://purpurmc.org/downloads ,
+https://github.com/Winds-Studio/Leaf/releases .

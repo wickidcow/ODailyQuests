@@ -6,6 +6,7 @@ import com.ordwen.odailyquests.quests.player.progression.Progression;
 import com.ordwen.odailyquests.api.events.QuestCompletedEvent;
 import com.ordwen.odailyquests.quests.types.inventory.GetQuest;
 import com.ordwen.odailyquests.quests.features.RerollService;
+import com.ordwen.odailyquests.quests.features.RerollCostService;
 import com.ordwen.odailyquests.quests.types.AbstractQuest;
 import com.ordwen.odailyquests.quests.types.item.BreakQuest;
 import com.ordwen.odailyquests.quests.types.item.CraftQuest;
@@ -38,6 +39,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.LinkedHashMap;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -74,8 +76,18 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
     private final Set<String> craftCompleted = ConcurrentHashMap.newKeySet();
     private final Set<String> moneyStarted = ConcurrentHashMap.newKeySet();
     private final Set<String> moneyCompleted = ConcurrentHashMap.newKeySet();
+    private final Set<String> moneyRetryOpened = ConcurrentHashMap.newKeySet();
     private final Map<String, MoneyFixture> moneyClaims = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> moneyCompletionEvents = new ConcurrentHashMap<>();
+    private static final int LOAD_PLAYERS = 10;
+    private static final int LOAD_TICK_SAMPLES = 80;
+    private final Map<String, LoadMeter> loadMeters = new ConcurrentHashMap<>();
+    private final Set<String> loadClientsReady = ConcurrentHashMap.newKeySet();
+    private static final class LoadMeter {
+        final double[] tickIntervalsMs = new double[LOAD_TICK_SAMPLES];
+        int observedTicks;
+        volatile boolean clicked;
+    }
     private FixtureEconomy economy;
     private final Map<String, CraftFixture> crafting = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> craftAttempts = new ConcurrentHashMap<>();
@@ -140,6 +152,10 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         String name = player.getName();
+        if (isLoadPlayer(name)) {
+            startLoadPlayer(player);
+            return;
+        }
         if (!name.equals(A) && !name.equals(B)) return;
         int visit = joins.merge(name, 1, Integer::sum);
         online.put(name, player);
@@ -344,6 +360,27 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
     public void onInventoryClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
         String name = player.getName();
+        if (isLoadPlayer(name)) {
+            if (event.getView().getTopInventory().getHolder() instanceof PlayerQuestsHolder
+                    && event.getRawSlot() == 36) {
+                try {
+                    require(Bukkit.isOwnedByCurrentRegion(player),
+                            "load-client menu click was not executed by entity owner");
+                    require(event.isCancelled()
+                                    && event.getCurrentItem() != null
+                                    && event.getCurrentItem().getType() == Material.BARRIER,
+                            "load-client quest menu Close click invalid");
+                    LoadMeter meter = loadMeters.get(name);
+                    require(meter != null && !meter.clicked, "duplicate load-client menu Close click");
+                    meter.clicked = true;
+                    loadClientsReady.add(name);
+                    getLogger().info("ODQ_FOLIA_LOAD_CLICK_PASS " + name);
+                } catch (Throwable problem) {
+                    fail(name, "load-client inventory interaction failed", problem);
+                }
+            }
+            return;
+        }
         if (!name.equals(A) && !name.equals(B)) return;
         if (!(event.getView().getTopInventory().getHolder() instanceof PlayerQuestsHolder)) return;
         if (event.getRawSlot() != 36 || !guiOpened.contains(name)) return;
@@ -521,6 +558,16 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
             require(Bukkit.isOwnedByCurrentRegion(player), "reroll setup off owner region");
             require(quests.getRecentlyRolled() == 0, "new quest set already used a reroll");
             player.addAttachment(this, "odailyquests.reroll", true);
+            economy.denyNextWithdrawal(name);
+            require(RerollCostService.tryCharge(player) == null,
+                    "Rejected Vault withdrawal unexpectedly accepted");
+            require(economy.deniedWithdrawalCount(name) == 1
+                            && economy.withdrawals(name) == 0
+                            && economy.balance(name) == 100D
+                            && quests.getRecentlyRolled() == 0,
+                    "Rejected paid reroll altered the balance or daily limit");
+            getLogger().info("ODQ_FOLIA_VAULT_WITHDRAW_REJECT_PASS initial " + name
+                    + " attempts=1 balance=100.0 rerolls=0");
             require(player.performCommand("dquests reroll"), "reroll menu command not handled");
             ItemStack firstOption = player.getOpenInventory().getTopInventory().getItem(11);
             require(firstOption != null && firstOption.getType() == Material.BOOK,
@@ -768,6 +815,7 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
             player.getInventory().setItem(2, new ItemStack(Material.STONE));
             require(QuestsManager.getActiveQuests().replace(name, previous, fixture),
                     "Could not install temporary Vault MONEY quest");
+            economy.denyNextDeposit(name);
             moneyClaims.put(name, new MoneyFixture(previous, fixture, quest, progression));
             player.setItemOnCursor(new ItemStack(Material.AIR));
             require(player.performCommand("dquests"), "Vault money claim menu command failed");
@@ -793,12 +841,40 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
 
     private void finishMoneyClaimWhenPaid(Player player, String name) {
         MoneyFixture fixture = moneyClaims.get(name);
-        if (fixture == null || !fixture.progress().isAchieved()) return;
+        if (fixture == null) return;
+        if (!fixture.progress().isAchieved()) {
+            if (economy.deniedDepositCount(name) != 1
+                    || !moneyRetryOpened.add(name)) return;
+            try {
+                require(moneyCompletionEvents.getOrDefault(name, new AtomicInteger()).get() == 0,
+                        "Rejected money quest incorrectly emitted a completed event");
+                require(fixture.fixture().getTotalAchievedQuests() == 0
+                                && fixture.fixture().getAchievedQuests() == 0,
+                        "Rejected money quest incorrectly increased achievement totals");
+                require(economy.deposits(name) == 0
+                                && economy.balance(name) == 93D,
+                        "Rejected money deposit modified the player balance");
+                require(player.performCommand("dquests"),
+                        "The rejected MONEY quest could not reopen for a second claim");
+                ItemStack shown = player.getOpenInventory().getTopInventory().getItem(11);
+                require(shown != null && shown.getType() == Material.GOLD_INGOT,
+                        "The rejected MONEY quest was not claimable after refusal");
+                getLogger().info("ODQ_FOLIA_MONEY_RETRY_READY initial " + name
+                        + " denied=1 balance=93.0 advancement=0");
+            } catch (Throwable failure) {
+                fail(name, "Rejected Vault reward incorrectly marked quest complete", failure);
+            }
+            return;
+        }
         int completions = moneyCompletionEvents.getOrDefault(name, new AtomicInteger()).get();
         if (completions == 0) return;
         try {
             require(economy != null && economy.withdrawals(name) == 1,
                     "Money claim triggered a duplicate paid-reroll withdrawal");
+            require(economy.deniedDepositCount(name) == 1
+                            && economy.deniedWithdrawalCount(name) == 1
+                            && moneyRetryOpened.contains(name),
+                    "Rejected Vault transaction paths were not verified");
             require(economy.deposits(name) == 1,
                     "MONEY quest did not create exactly one Vault deposit");
             require(completions == 1, "MONEY quest completed multiple times");
@@ -810,15 +886,131 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
             moneyClaims.remove(name, fixture);
             require(moneyCompleted.add(name), "Money quest completed twice");
             getLogger().info("ODQ_FOLIA_MONEY_PASS initial " + name
-                    + " withdraws=1 deposits=1 amount=12.5 balance=105.5");
+                    + " withdraws=1 deposits=1 rejectedDeposit=1 amount=12.5 balance=105.5");
         } catch (Throwable failure) {
             fail(name, "Vault economy transaction or original quest restoration failed", failure);
         }
     }
 
+    /**
+     * Bounded CI-only simultaneous load smoke. Ten real 1.21.11 clients are
+     * assigned distinct Folia regions in addition to the existing two
+     * functional players. Each opens and closes a real quest inventory.
+     * The local entity scheduler's one-tick interval is sampled, *not* the
+     * global TPS. CI metrics are a comparative baseline, not a capacity claim.
+     */
+    private static boolean isLoadPlayer(String name) {
+        if (!name.startsWith("ODQLoad") || name.length() != 9) return false;
+        char t = name.charAt(7), u = name.charAt(8);
+        return t == '0' && u >= '0' && u <= '9';
+    }
+
+    private void startLoadPlayer(Player player) {
+        String name = player.getName();
+        int index = name.charAt(8) - '0';
+        LoadMeter meter = new LoadMeter();
+        require(loadMeters.putIfAbsent(name, meter) == null,
+                "Duplicate disposable load-client join " + name);
+        player.getScheduler().runDelayed(this, task -> {
+            if (!player.isOnline()) return;
+            Location destination = new Location(
+                    player.getWorld(), 8192.5 + index * 1024, 80D, 0.5);
+            player.teleportAsync(destination).whenComplete((success, failure) -> {
+                if (!Boolean.TRUE.equals(success) || failure != null) {
+                    fail(name, "load client could not enter distant region", failure);
+                    return;
+                }
+                player.getScheduler().run(this, task2 -> readyLoadPlayer(player, meter, 0),
+                        () -> fail(name, "load client retired after teleport", null));
+            });
+        }, () -> fail(name, "load client retired before teleport", null), 20L);
+    }
+
+    private void readyLoadPlayer(Player player, LoadMeter meter, int attempts) {
+        String name = player.getName();
+        if (!player.isOnline()) return;
+        if (QuestsManager.getActiveQuests().get(name) == null) {
+            if (attempts >= 160) {
+                fail(name, "load client's own quest assignments did not load", null);
+                return;
+            }
+            player.getScheduler().runDelayed(this,
+                    task -> readyLoadPlayer(player, meter, attempts + 1),
+                    () -> fail(name, "load-client entity retired while loading", null), 2L);
+            return;
+        }
+        try {
+            require(Bukkit.isOwnedByCurrentRegion(player),
+                    "load client not on its owner region");
+            player.addAttachment(this, "odailyquests.use", true);
+            require(player.performCommand("dquests"), "load-client GUI command not processed");
+            getLogger().info("ODQ_FOLIA_LOAD_READY " + name
+                    + " region_x=" + player.getLocation().getBlockX());
+            awaitLoadBarrier(player, meter, 0);
+        } catch (Throwable error) {
+            fail(name, "load-client GUI opening failed", error);
+        }
+    }
+
+    private void awaitLoadBarrier(Player player, LoadMeter meter, int attempts) {
+        String name = player.getName();
+        if (loadClientsReady.size() == LOAD_PLAYERS && meter.clicked
+                && online.containsKey(A) && online.containsKey(B)) {
+            observeLoadTicks(player, meter, System.nanoTime());
+            return;
+        }
+        if (attempts >= 240) {
+            fail(name, "not all 12 disposable players reached the load barrier", null);
+            return;
+        }
+        player.getScheduler().runDelayed(this,
+                task -> awaitLoadBarrier(player, meter, attempts + 1),
+                () -> fail(name, "load player retired before region barrier", null), 1L);
+    }
+
+    private void observeLoadTicks(Player player, LoadMeter meter, long lastNanos) {
+        String name = player.getName();
+        player.getScheduler().runDelayed(this, task -> {
+            try {
+                require(player.isOnline() && Bukkit.isOwnedByCurrentRegion(player),
+                        "sampled load-client entity moved off its owner region");
+                long now = System.nanoTime();
+                double interval = (now - lastNanos) / 1_000_000.0D;
+                require(Double.isFinite(interval) && interval >= 0D,
+                        "invalid load-client tick latency");
+                meter.tickIntervalsMs[meter.observedTicks++] = interval;
+                if (meter.observedTicks == LOAD_TICK_SAMPLES) {
+                    double[] sorted = Arrays.copyOf(
+                            meter.tickIntervalsMs, meter.tickIntervalsMs.length);
+                    Arrays.sort(sorted);
+                    require(meter.clicked, "load-client native menu click never arrived");
+                    double p95 = sorted[(int) Math.ceil(sorted.length * 0.95) - 1];
+                    double worst = sorted[sorted.length - 1];
+                    // A very broad hang threshold avoids CI runner load
+                    // flakiness. It is not a server TPS performance promise.
+                    require(p95 < 1500D, "sampled owner scheduler stalled for >1.5s p95");
+                    getLogger().info("ODQ_FOLIA_LOAD_PASS " + name
+                            + " ticks=" + sorted.length
+                            + " p95_ms=" + String.format(java.util.Locale.ROOT, "%.1f", p95)
+                            + " max_ms=" + String.format(java.util.Locale.ROOT, "%.1f", worst)
+                            + " nativeMenuClick=true");
+                } else {
+                    observeLoadTicks(player, meter, now);
+                }
+            } catch (Throwable error) {
+                fail(name, "load-client region tick/GUI sample failed", error);
+            }
+        }, () -> fail(name, "load-client entity retired during metrics", null), 1L);
+    }
+
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
+        if (isLoadPlayer(player.getName())) {
+            getLogger().info("ODQ_FOLIA_LOAD_QUIT " + player.getName());
+            loadMeters.remove(player.getName());
+            return;
+        }
         if (!player.getName().equals(A) && !player.getName().equals(B)) return;
         placed.remove(player.getName());
         guiOpened.remove(player.getName());

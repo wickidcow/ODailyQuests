@@ -2,6 +2,9 @@ package com.ordwen.odailyquests.quests.features;
 
 import com.ordwen.odailyquests.tools.MainConfigCache;
 import com.ordwen.odailyquests.externs.hooks.eco.VaultHook;
+import com.ordwen.odailyquests.tools.PluginLogger;
+import net.milkbowl.vault.economy.Economy;
+import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.ChatColor;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
@@ -34,20 +37,40 @@ public final class RerollCostService {
         String type = cfg.getString("reroll_cost.type", "NONE");
         type = type == null ? "NONE" : type.trim().toUpperCase(Locale.ROOT);
         double amount = Math.max(0.0D, cfg.getDouble("reroll_cost.amount", 0.0D));
+        if (!Double.isFinite(amount)) {
+            PluginLogger.error("Refusing non-finite reroll cost in config.yml");
+            player.sendMessage(ChatColor.RED + "Invalid reroll cost. Contact an administrator.");
+            return null;
+        }
         if (amount <= 0.0D || type.equals("NONE")) return Payment.free();
 
         switch (type) {
             case "MONEY" -> {
-                if (VaultHook.getEconomy() == null) {
+                final Economy provider = VaultHook.getEconomy();
+                if (provider == null) {
                     player.sendMessage(ChatColor.RED + "Reroll cost is set to MONEY, but Vault economy is unavailable.");
                     return null;
                 }
-                if (!VaultHook.getEconomy().has(player, amount)) {
-                    sendInsufficient(player, cfg, amount, type);
-                    return null;
-                }
-                if (!VaultHook.getEconomy().withdrawPlayer(player, amount).transactionSuccess()) {
-                    player.sendMessage(ChatColor.RED + "Unable to charge the reroll cost. Please try again.");
+                try {
+                    if (!provider.has(player, amount)) {
+                        sendInsufficient(player, cfg, amount, type);
+                        return null;
+                    }
+                    final EconomyResponse result = provider.withdrawPlayer(player, amount);
+                    if (result == null || !result.transactionSuccess()) {
+                        PluginLogger.warn("Vault refused the reroll payment for " + player.getName()
+                                + ": " + (result == null ? "null transaction response" : result.errorMessage));
+                        player.sendMessage(ChatColor.RED + "Unable to charge the reroll cost. Please try again.");
+                        return null;
+                    }
+                } catch (RuntimeException failure) {
+                    // The provider may have debited before throwing, so do
+                    // not auto-charge again or attempt a blind refund.
+                    PluginLogger.error("UNCONFIRMED Vault reroll charge for " + player.getName()
+                            + " (" + amount + "). Check the provider ledger before recovery: "
+                            + failure);
+                    player.sendMessage(ChatColor.RED + "Your reroll charge could not be confirmed. "
+                            + "Contact an administrator before retrying.");
                     return null;
                 }
             }
@@ -73,7 +96,23 @@ public final class RerollCostService {
         if (payment == null || !payment.charged()) return;
         switch (payment.type()) {
             case "MONEY" -> {
-                if (VaultHook.getEconomy() != null) VaultHook.getEconomy().depositPlayer(player, payment.amount());
+                final Economy provider = VaultHook.getEconomy();
+                try {
+                    final EconomyResponse result = provider == null ? null
+                            : provider.depositPlayer(player, payment.amount());
+                    if (result == null || !result.transactionSuccess()) {
+                        PluginLogger.error("REFUND FAILED for " + player.getName()
+                                + " (" + payment.amount() + "): "
+                                + (result == null ? "Vault unavailable/null" : result.errorMessage));
+                        player.sendMessage(ChatColor.RED + "Your reroll could not be performed, "
+                                + "and its refund did not succeed. Contact an administrator.");
+                    }
+                } catch (RuntimeException failure) {
+                    PluginLogger.error("UNCONFIRMED Vault reroll refund for " + player.getName()
+                            + " (" + payment.amount() + "). Verify provider balance: " + failure);
+                    player.sendMessage(ChatColor.RED + "Your reroll refund could not be confirmed. "
+                            + "Contact an administrator.");
+                }
             }
             case "EXP_LEVELS" -> player.giveExpLevels((int) Math.round(payment.amount()));
             default -> { }

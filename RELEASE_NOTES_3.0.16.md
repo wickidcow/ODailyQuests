@@ -100,11 +100,32 @@
   7.00 exactly once and a genuine GET MONEY claim deposits 12.50
   exactly once, from 100.00 to 105.50. Check independent players and
   all three storage backends; restore original quest assignments
-  before persistence. This is **not** certification of a real owner's
-  external economy backend and is pending current-head CI.
+  before persistence. These six paid-reroll and MONEY claim scenarios
+  passed on `2969f52`; they are **not** certification of a real owner's
+  external economy backend.
 - The genuine published 3.0.15 JAR omits the MySQL JDBC driver
   introduced by 3.0.16. Cross-version MySQL migration remains
   unverified, unlike the passing YAML and SQLite 3.0.15-to-3.0.16 tests.
+- Fail closed on **rejected MONEY quest deposits**: inspect Vault's
+  transaction response, cancel the achievement and leave the quest
+  claimable with unchanged totals when the provider explicitly refuses.
+  Do not send a success message for a declined payment or send a second
+  deposit after a successful pre-settlement. On ambiguous exceptions,
+  block automatic duplicate payments and log manual reconciliation.
+- Verify charged-reroll withdrawals and attempted refunds using Vault
+  transaction responses, including rejected and unconfirmed results;
+  warn admins and players on failed refunds instead of silently
+  treating them as successes.
+- Extend two-player Folia native-money tests to inject one rejected
+  Vault withdrawal and one rejected money deposit per player; the
+  rejected quest remains claimable, and a second native menu click
+  must pay **exactly once**.
+- Add a **bounded 12-client Folia comparative load smoke** to the
+  SQLite run only. Ten extra real headless Minecraft 1.21.11 clients
+  enter independent regions, open/close actual quest menus, and
+  sample 80 owner-scheduler one-tick intervals per region after a
+  common barrier. Record p95/worst intervals without calling this a
+  production TPS benchmark. This remains pending new-head CI.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

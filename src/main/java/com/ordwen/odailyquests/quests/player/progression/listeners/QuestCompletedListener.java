@@ -9,6 +9,7 @@ import com.ordwen.odailyquests.quests.player.progression.Progression;
 import com.ordwen.odailyquests.quests.player.QuestsManager;
 import com.ordwen.odailyquests.quests.types.AbstractQuest;
 import com.ordwen.odailyquests.rewards.RewardManager;
+import com.ordwen.odailyquests.rewards.RewardType;
 import com.ordwen.odailyquests.tools.PluginLogger;
 import com.ordwen.odailyquests.tools.QuestPlaceholders;
 import com.ordwen.odailyquests.tools.TextFormatter;
@@ -52,10 +53,40 @@ public class QuestCompletedListener implements Listener {
         final AbstractQuest successor = QuestsManager.findChainSuccessor(
                 quest, player, new HashSet<>(playerQuests.getQuests().keySet()));
 
+        // Mark provisional completion before calling an external provider:
+        // nested completion events from a Vault integration must never pay
+        // the same quest twice. An *explicitly declined* deposit is rolled
+        // back, leaving the quest claimable and all totals unchanged.
         progression.setAchieved();
+        final boolean money = quest.getReward().getRewardType() == RewardType.MONEY;
+        if (money) {
+            final RewardManager.MoneySettlement settlement =
+                    RewardManager.settleQuestMoneyReward(player, quest.getReward(), progression);
+            if (settlement != RewardManager.MoneySettlement.SUCCESS) {
+                // Explicit rejection means no currency changed: permit a
+                // later claim. A provider exception is ambiguous (it might
+                // have credited money before throwing): keep achieved=true
+                // to prevent duplicate payment, and flag for manual review.
+                if (settlement == RewardManager.MoneySettlement.REJECTED) {
+                    progression.rollbackRejectedAchievement();
+                } else {
+                    PluginLogger.error("UNCONFIRMED Vault MONEY completion for "
+                            + player.getName() + " / " + quest.getCategoryName()
+                            + ":" + quest.getFileIndex()
+                            + "; quest blocked against duplicate payment. "
+                            + "Verify the account's actual balance before admin reconciliation.");
+                }
+                event.setCancelled(true);
+                Debugger.write("Quest completion withheld: Vault MONEY payout " + settlement
+                        + " for " + player.getName() + ".");
+                return;
+            }
+        }
+
         final String formattedQuestName = QuestPlaceholders.replaceQuestPlaceholders(
                 TextFormatter.format(player, quest.getQuestName()), player, quest, progression, playerQuests, null);
-        RewardManager.sendQuestRewardItems(formattedQuestName, player, quest.getReward(), progression);
+        RewardManager.sendQuestRewardItems(
+                formattedQuestName, player, quest.getReward(), progression, money);
         CommunityQuestService.onQuestCompleted(player, quest);
 
         if (successor != null && questIndex >= 0) {

@@ -7,6 +7,8 @@ import com.ordwen.odailyquests.configuration.functionalities.progression.Title;
 import com.ordwen.odailyquests.configuration.functionalities.progression.ToastNotification;
 import com.ordwen.odailyquests.enums.QuestsMessages;
 import com.ordwen.odailyquests.externs.hooks.eco.VaultHook;
+import net.milkbowl.vault.economy.Economy;
+import net.milkbowl.vault.economy.EconomyResponse;
 import com.ordwen.odailyquests.externs.hooks.points.PlayerPointsHook;
 import com.ordwen.odailyquests.externs.hooks.points.TokenManagerHook;
 import com.ordwen.odailyquests.quests.player.progression.Progression;
@@ -31,7 +33,27 @@ public class RewardManager {
 
     private static final String REWARD_AMOUNT = "%rewardAmount%";
 
+    /**
+     * Vault may refuse a payment explicitly or throw after its result is
+     * unknown. Only a definite refusal can safely be retried automatically.
+     */
+    public enum MoneySettlement {
+        SUCCESS,
+        REJECTED,
+        UNCONFIRMED
+    }
+
     public static void sendQuestRewardItems(String questName, Player player, Reward reward, Progression progression) {
+        sendQuestRewardItems(questName, player, reward, progression, false);
+    }
+
+    /**
+     * A MONEY quest is settled before completing its progression. When the
+     * payment is already accepted, display ordinary achievement/custom
+     * messages but NEVER credit the economy a second time.
+     */
+    public static void sendQuestRewardItems(String questName, Player player, Reward reward,
+                                            Progression progression, boolean moneyAlreadySettled) {
         Debugger.write("RewardManager: sendAllRewardItems summoned by " + player.getName() + " for " + questName + ".");
 
         final String msg = QuestsMessages.QUEST_ACHIEVED.getMessage(player, Map.of("%questName%", questName));
@@ -47,7 +69,20 @@ public class RewardManager {
         );
 
         final double rewardAmount = ensureProgressionRewardAmount(reward, progression);
-        sendReward(player, reward, placeholders, rewardAmount);
+        sendRewardInternal(player, reward, placeholders, rewardAmount, moneyAlreadySettled);
+    }
+
+    /**
+     * Synchronous payment for a quest's MONEY reward. On an explicit provider
+     * refusal the caller must roll back the provisional achievement and
+     * cancel its event so that the player can try again. Unconfirmed provider
+     * exceptions are logged prominently for administrator reconciliation.
+     */
+    public static MoneySettlement settleQuestMoneyReward(Player player, Reward reward, Progression progression) {
+        if (reward.getRewardType() != RewardType.MONEY) {
+            throw new IllegalArgumentException("Only MONEY rewards can be settled in advance");
+        }
+        return handleMoneyReward(player, ensureProgressionRewardAmount(reward, progression));
     }
 
     public static void sendReward(Player player, Reward reward, Map<String, String> placeholders) {
@@ -55,6 +90,11 @@ public class RewardManager {
     }
 
     public static void sendReward(Player player, Reward reward, Map<String, String> placeholders, Double resolvedAmount) {
+        sendRewardInternal(player, reward, placeholders, resolvedAmount, false);
+    }
+
+    private static void sendRewardInternal(Player player, Reward reward, Map<String, String> placeholders,
+                                           Double resolvedAmount, boolean moneyAlreadySettled) {
         if (reward.getRewardType() == RewardType.NONE) return;
 
         Debugger.write("RewardManager: sendQuestReward summoned by " + player.getName() + " for " + reward.getRewardType());
@@ -70,7 +110,13 @@ public class RewardManager {
             case COMMAND -> handleCommandReward(player, reward, expandedPlaceholders);
             case EXP_LEVELS -> handleExpLevelsReward(player, rewardAmount);
             case EXP_POINTS -> handleExpPointsReward(player, rewardAmount);
-            case MONEY -> handleMoneyReward(player, rewardAmount);
+            case MONEY -> {
+                if (!moneyAlreadySettled && handleMoneyReward(player, rewardAmount) != MoneySettlement.SUCCESS) {
+                    // The provider did not confirm the deposit. Never claim a
+                    // successful MONEY award or send a custom success message.
+                    return;
+                }
+            }
             case POINTS -> handlePointsReward(player, rewardAmount);
             case COINS_ENGINE -> handleCoinsEngineReward(player, reward, rewardAmount);
             default -> rewardTypeError(player, reward.getRewardType());
@@ -139,14 +185,40 @@ public class RewardManager {
         sendMsgAmount(player, QuestsMessages.REWARD_EXP_POINTS, amount);
     }
 
-    private static void handleMoneyReward(Player player, double amount) {
-        if (VaultHook.getEconomy() == null) {
+    private static MoneySettlement handleMoneyReward(Player player, double amount) {
+        final Economy provider = VaultHook.getEconomy();
+        if (provider == null) {
             rewardTypeErrorWithVault(player, RewardType.MONEY);
-            return;
+            return MoneySettlement.REJECTED;
         }
-        VaultHook.getEconomy().depositPlayer(player, amount);
-        Debugger.write("RewardManager: Given " + amount + " money to " + player.getName() + ".");
+        if (!Double.isFinite(amount) || amount < 0.0D) {
+            PluginLogger.error("Refusing non-finite or negative MONEY reward for " + player.getName());
+            player.sendMessage(ChatColor.RED + "Invalid money reward amount. Please contact an administrator.");
+            return MoneySettlement.REJECTED;
+        }
+        try {
+            final EconomyResponse result = provider.depositPlayer(player, amount);
+            if (result == null || !result.transactionSuccess()) {
+                PluginLogger.error("Vault rejected MONEY reward for " + player.getName()
+                        + " (" + amount + "): "
+                        + (result == null ? "null transaction response" : result.errorMessage));
+                player.sendMessage(ChatColor.RED
+                        + "Your money reward was not deposited. You can claim it again after the economy recovers.");
+                return MoneySettlement.REJECTED;
+            }
+        } catch (RuntimeException exception) {
+            // An exception may occur *after* a provider has applied a
+            // transaction. Do not pretend success; log for reconciliation.
+            PluginLogger.error("Vault threw while depositing MONEY for " + player.getName()
+                    + " (" + amount + "); an administrator should verify the provider balance before retrying: "
+                    + exception);
+            player.sendMessage(ChatColor.RED + "Your reward payment could not be confirmed. "
+                    + "This quest requires administrator review before it can be claimed again.");
+            return MoneySettlement.UNCONFIRMED;
+        }
+        Debugger.write("RewardManager: Confirmed " + amount + " money to " + player.getName() + ".");
         sendMsgAmount(player, QuestsMessages.REWARD_MONEY, amount);
+        return MoneySettlement.SUCCESS;
     }
 
     private static void handlePointsReward(Player player, double amount) {
