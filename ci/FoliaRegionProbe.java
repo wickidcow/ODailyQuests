@@ -180,9 +180,17 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
                     }
                     return;
                 }
-                require(!(player.getOpenInventory().getTopInventory().getHolder()
-                                instanceof PlayerQuestsHolder),
-                        "real GUI click did not close the quest menu");
+                // Only the FIRST menu's Close button is expected to leave no
+                // quest inventory open. Once native mining begins, the claim
+                // fixture deliberately opens a SECOND PlayerQuestsHolder GUI.
+                // A two-region fixture controller may click player A's claim
+                // while player B is still waiting; do not mistake B's live
+                // claim menu for an unclosed first menu.
+                if (!("initial".equals(phase) && visit == 1 && mineStarted.contains(name))) {
+                    require(!(player.getOpenInventory().getTopInventory().getHolder()
+                                    instanceof PlayerQuestsHolder),
+                            "the original Close packet did not close the quest menu");
+                }
                 if ("initial".equals(phase) && visit == 1 && !mineCompleted.contains(name)) {
                     if (mineStarted.add(name)) beginRealMining(player, quests);
                     if (retries >= 160) {
