@@ -3,6 +3,9 @@ package com.ordwen.odailyquests.probe;
 import com.ordwen.odailyquests.quests.player.PlayerQuests;
 import com.ordwen.odailyquests.quests.player.QuestsManager;
 import com.ordwen.odailyquests.quests.player.progression.Progression;
+import com.ordwen.odailyquests.api.events.QuestCompletedEvent;
+import com.ordwen.odailyquests.quests.types.inventory.GetQuest;
+import com.ordwen.odailyquests.quests.features.RerollService;
 import com.ordwen.odailyquests.quests.types.AbstractQuest;
 import com.ordwen.odailyquests.quests.types.item.BreakQuest;
 import com.ordwen.odailyquests.quests.types.shared.BasicQuest;
@@ -24,6 +27,9 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.NamespacedKey;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.LinkedHashMap;
@@ -31,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 
 /**
@@ -50,8 +57,17 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
     private final Set<String> mineStarted = ConcurrentHashMap.newKeySet();
     private final Set<String> mineCompleted = ConcurrentHashMap.newKeySet();
     private final Map<String, MineFixture> mining = new ConcurrentHashMap<>();
+    private final Map<String, ClaimFixture> claims = new ConcurrentHashMap<>();
+    private final Map<String, AtomicInteger> rewardCredits = new ConcurrentHashMap<>();
+    private final Map<String, AtomicInteger> claimEvents = new ConcurrentHashMap<>();
+    private final Set<String> claimStarted = ConcurrentHashMap.newKeySet();
+    private final Set<String> claimCompleted = ConcurrentHashMap.newKeySet();
+    private final Set<String> rerollStarted = ConcurrentHashMap.newKeySet();
+    private final Set<String> rerollCompleted = ConcurrentHashMap.newKeySet();
     private record MineFixture(PlayerQuests previous, PlayerQuests fixture,
                                Progression progress, Block target) {}
+    private record ClaimFixture(PlayerQuests previous, PlayerQuests fixture,
+                                AbstractQuest quest, Progression progress) {}
     private String phase;
 
     @Override
@@ -72,6 +88,17 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
         if (!phase.equals("initial") && !phase.equals("restart")) {
             throw new IllegalStateException("Unrecognized isolated Folia test phase");
         }
+        var rewardCommand = getCommand("odqprobereward");
+        require(rewardCommand != null, "Missing test-only reward command");
+        rewardCommand.setExecutor((sender, command, alias, args) -> {
+            require(sender == Bukkit.getConsoleSender(), "Fixture reward command not sent by console");
+            require(args.length == 1 && (A.equals(args[0]) || B.equals(args[0])),
+                    "Unexpected fixture reward target");
+            int count = rewardCredits.computeIfAbsent(args[0], ignored -> new AtomicInteger())
+                    .incrementAndGet();
+            getLogger().info("ODQ_FOLIA_REWARD " + args[0] + " count=" + count);
+            return true;
+        });
         Bukkit.getPluginManager().registerEvents(this, this);
     }
 
@@ -160,6 +187,38 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
                     if (mineStarted.add(name)) beginRealMining(player, quests);
                     if (retries >= 160) {
                         fail(name, "client block-dig packet did not progress the BREAK quest", null);
+                    } else {
+                        verify(player, visit, retries + 1);
+                    }
+                    return;
+                }
+
+                if ("initial".equals(phase) && visit == 1 && !claimCompleted.contains(name)) {
+                    if (claimStarted.add(name)) {
+                        beginRealClaim(player, quests);
+                    } else {
+                        finishClaimWhenPaid(player, name);
+                    }
+                    if (!claimCompleted.contains(name)) {
+                        if (retries >= 160) {
+                            fail(name, "real client GET quest claim did not complete", null);
+                        } else {
+                            verify(player, visit, retries + 1);
+                        }
+                        return;
+                    }
+                    // Recheck the restored assignment on the next owner tick.
+                    verify(player, visit, retries + 1);
+                    return;
+                }
+                if ("initial".equals(phase) && visit == 1 && !rerollCompleted.contains(name)) {
+                    if (rerollStarted.add(name)) {
+                        beginGuiReroll(player, quests);
+                    } else {
+                        finishRerollWhenApplied(player, quests);
+                    }
+                    if (retries >= 160) {
+                        fail(name, "real client reroll GUI did not apply one reroll", null);
                     } else {
                         verify(player, visit, retries + 1);
                     }
@@ -318,6 +377,124 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
                 fail(name, "real block dig did not complete through ODailyQuests", failure);
             }
         }, () -> fail(name, "mining player entity retired", null), 1L);
+    }
+
+    /**
+     * Temporarily replace the active assignment with a GET quest. A real
+     * network menu click must submit it through ODailyQuests and cause one
+     * console-command reward, never a synthetic QuestCompletedEvent.
+     */
+    private void beginRealClaim(Player player, PlayerQuests previous) {
+        String name = player.getName();
+        try {
+            require(Bukkit.isOwnedByCurrentRegion(player), "claim setup off player region");
+            final ItemStack menu = new ItemStack(Material.PAPER);
+            final ItemMeta meta = menu.getItemMeta();
+            require(meta != null, "claim menu has no metadata");
+            meta.getPersistentDataContainer().set(
+                    new NamespacedKey(this, "ci_claim_owner"), PersistentDataType.STRING, name);
+            menu.setItemMeta(meta);
+            final var basic = new BasicQuest(902, "ci-claim", "Claim one real item", "easy",
+                    List.of(), "GET", menu, 1, menu.clone(), "1",
+                    new Reward(RewardType.COMMAND,
+                            List.of("odqprobereward %player%"), ""),
+                    List.of(), List.of(), false, List.of(), List.of());
+            final GetQuest quest = new GetQuest(basic);
+            quest.getRequiredItems().add(new ItemStack(Material.STONE));
+            final Progression progress = new Progression(1, 0.0D, 0, false);
+            final LinkedHashMap<AbstractQuest, Progression> only = new LinkedHashMap<>();
+            only.put(quest, progress);
+            final PlayerQuests fixture = new PlayerQuests(System.currentTimeMillis(), only);
+            player.getInventory().setItem(0, new ItemStack(Material.STONE, 1));
+            require(QuestsManager.getActiveQuests().replace(name, previous, fixture),
+                    "cannot install isolated claim assignment");
+            claims.put(name, new ClaimFixture(previous, fixture, quest, progress));
+            require(player.performCommand("dquests"), "quest command failed to open claim menu");
+            ItemStack clickItem = player.getOpenInventory().getTopInventory().getItem(11);
+            require(clickItem != null && clickItem.getType() == Material.PAPER,
+                    "the expected GET quest is not displayed in easy category slot 11");
+            getLogger().info("ODQ_FOLIA_CLAIM_READY initial " + name + " slot=11");
+        } catch (Throwable ex) {
+            fail(name, "unable to prepare real GET quest claim", ex);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onClaimCompleted(QuestCompletedEvent event) {
+        String name = event.getPlayer().getName();
+        ClaimFixture fixture = claims.get(name);
+        if (fixture == null || fixture.quest() != event.getAbstractQuest()) return;
+        int count = claimEvents.computeIfAbsent(name, key -> new AtomicInteger())
+                .incrementAndGet();
+        getLogger().info("ODQ_FOLIA_CLAIM_EVENT initial " + name + " count=" + count);
+    }
+
+    private void finishClaimWhenPaid(Player player, String name) {
+        ClaimFixture fixture = claims.get(name);
+        if (fixture == null) return;
+        int paid = rewardCredits.getOrDefault(name, new AtomicInteger()).get();
+        int events = claimEvents.getOrDefault(name, new AtomicInteger()).get();
+        if (!fixture.progress().isAchieved() || paid == 0 || events == 0) return;
+        try {
+            require(paid == 1, "GET quest command reward was executed more than once");
+            require(events == 1, "GET quest completion event delivered more than once");
+            require(QuestsManager.getActiveQuests().replace(
+                    name, fixture.fixture(), fixture.previous()),
+                    "claim fixture could not restore the original player assignments");
+            claims.remove(name, fixture);
+            require(claimCompleted.add(name), "claim was completed twice");
+            getLogger().info("ODQ_FOLIA_CLAIM_PASS initial " + name
+                    + " commandRewards=1 completions=1");
+        } catch (Throwable failure) {
+            fail(name, "GET quest claim had incorrect reward accounting", failure);
+        }
+    }
+
+    /** Reroll test uses the actual player command, choice GUI and one-quest GUI. */
+    private void beginGuiReroll(Player player, PlayerQuests quests) {
+        String name = player.getName();
+        try {
+            require(Bukkit.isOwnedByCurrentRegion(player), "reroll setup off owner region");
+            require(quests.getRecentlyRolled() == 0, "new quest set already used a reroll");
+            player.addAttachment(this, "odailyquests.reroll", true);
+            require(player.performCommand("dquests reroll"), "reroll menu command not handled");
+            ItemStack firstOption = player.getOpenInventory().getTopInventory().getItem(11);
+            require(firstOption != null && firstOption.getType() == Material.BOOK,
+                    "choice menu missing one-quest reroll option at slot 11");
+            getLogger().info("ODQ_FOLIA_REROLL_READY initial " + name + " choice=11");
+        } catch (Throwable failure) {
+            fail(name, "could not open the real reroll choice GUI", failure);
+        }
+    }
+
+    private void finishRerollWhenApplied(Player player, PlayerQuests quests) {
+        String name = player.getName();
+        if (quests.getRecentlyRolled() == 0) return;
+        try {
+            require(quests.getRecentlyRolled() == 1, "one click consumed multiple reroll credits");
+            require(!player.hasPermission("odailyquests.bypass.rerolllimit"),
+                    "test player accidentally has a reroll bypass");
+            require(!RerollService.canRerollToday(player, false),
+                    "normal player should have exhausted one daily reroll");
+            require(rerollCompleted.add(name), "reroll was applied twice");
+            getLogger().info("ODQ_FOLIA_REROLL_PASS initial " + name
+                    + " rerolls=1 dailyLimitExhausted=true");
+        } catch (Throwable failure) {
+            fail(name, "reroll GUI did not apply exactly one action", failure);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onRerollInventoryClick(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        String name = player.getName();
+        if (!name.equals(A) && !name.equals(B)) return;
+        String title = org.bukkit.ChatColor.stripColor(event.getView().getTitle());
+        if ("Daily Reroll".equals(title) && event.getRawSlot() == 11) {
+            getLogger().info("ODQ_FOLIA_REROLL_CHOICE_CLICK initial " + name);
+        } else if ("Choose a Quest to Reroll".equals(title) && event.getRawSlot() == 10) {
+            getLogger().info("ODQ_FOLIA_REROLL_SELECT_CLICK initial " + name);
+        }
     }
 
     @EventHandler

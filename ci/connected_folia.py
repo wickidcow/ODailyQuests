@@ -173,6 +173,34 @@ def start_clients(phase, cycle, server_log):
         for name in names:
             wait(server, server_log, "ODQ_FOLIA_MINE_PASS initial " + name, 120,
                  tuple(item[3] for item in clients))
+
+        # The disposable GET quest appears in the same easy category slot.
+        # Do not synthesize QuestCompletedEvent: send a real inventory-click.
+        for name, client, output, path in clients:
+            wait(server, server_log, "ODQ_FOLIA_CLAIM_READY initial " + name, 120,
+                 tuple(item[3] for item in clients))
+            wait(client, path, "ODQ_WIRE_GUI_READY " + name + " count=2", 90,
+                 (server_log,))
+            client.stdin.write(b"click 11\n")
+            client.stdin.flush()
+            wait(server, server_log, "ODQ_FOLIA_CLAIM_PASS initial " + name, 120,
+                 tuple(item[3] for item in clients))
+
+        # Open the real reroll choice GUI by player command; click one quest,
+        # then click the first quest in the newly opened selection menu.
+        for name, client, output, path in clients:
+            wait(server, server_log, "ODQ_FOLIA_REROLL_READY initial " + name, 120,
+                 tuple(item[3] for item in clients))
+            wait(client, path, "ODQ_WIRE_GUI_READY " + name + " count=3", 90,
+                 (server_log,))
+            client.stdin.write(b"click 11\n")
+            client.stdin.flush()
+            wait(client, path, "ODQ_WIRE_GUI_READY " + name + " count=4", 90,
+                 (server_log,))
+            client.stdin.write(b"click 10\n")
+            client.stdin.flush()
+            wait(server, server_log, "ODQ_FOLIA_REROLL_PASS initial " + name, 120,
+                 tuple(item[3] for item in clients))
     for name in names:
         wait(server, server_log, "ODQ_FOLIA_PASS " + stage + " " + name, 120,
              tuple(item[3] for item in clients))
@@ -234,6 +262,16 @@ try:
             for name in names:
                 require(server_log.count("ODQ_FOLIA_MINE_PASS initial " + name) == 1,
                         "No genuine block break progression for " + name)
+                require(server_log.count("ODQ_FOLIA_CLAIM_PASS initial " + name) == 1,
+                        "GET quest was not completed by one genuine inventory click for " + name)
+                require(server_log.count("ODQ_FOLIA_REWARD " + name + " count=1") == 1,
+                        "One GET quest command reward was not delivered exactly once for " + name)
+                require(server_log.count("ODQ_FOLIA_REROLL_CHOICE_CLICK initial " + name) == 1,
+                        "One-quest reroll choice was not clicked through the network")
+                require(server_log.count("ODQ_FOLIA_REROLL_SELECT_CLICK initial " + name) == 1,
+                        "Quest-to-reroll was not clicked through the network")
+                require(server_log.count("ODQ_FOLIA_REROLL_PASS initial " + name) == 1,
+                        "One successful daily reroll was not observed for " + name)
         require("ODQ_FOLIA_FAIL" not in server_log, "Region probe detected failure")
         for line in server_log.splitlines():
             require("IllegalStateException: Asynchronous" not in line
@@ -251,6 +289,8 @@ try:
         "stages": ["initial", "rapid-reconnect", "restart"],
         "checks": ["entity-region ownership", "different Folia regions",
                    "network GUI Close click", "network creative block dig + real BREAK quest progress",
+                   "network GET quest click + exactly one command reward",
+                   "network reroll choice + one-quest selection with daily limit",
                    "advancement", "reroll counts", "lifetime totals",
                    "category totals", "clean player and server shutdown"],
         "inputs_sha256": inputs,
@@ -258,9 +298,10 @@ try:
             file.name: sha(file) for file in root.rglob("*.log")
         },
         "scope": "Disposable offline loopback Folia and actual connected wire clients; "
-                 "native GUI Close-slot packet and STONE block-dig packet trigger real listeners "
-                 "with temporary fixture assignments restored before persistence. "
-                 "Does not certify natural crafting, quest claim clicks or 26.4 Folia."
+                 "native GUI close, temporary GET quest claim, reroll and STONE block-dig "
+                 "packets trigger the real handlers; temporary claim/mine assignments "
+                 "are restored before persistence. Does not certify survival crafting "
+                 "or 26.4 Folia."
     }
     (root / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print("PASS: two connected Folia players, distant regions, rapid reconnect and " + storage + " restart")

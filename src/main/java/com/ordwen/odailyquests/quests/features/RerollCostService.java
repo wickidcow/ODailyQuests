@@ -1,12 +1,11 @@
 package com.ordwen.odailyquests.quests.features;
 
-import com.ordwen.odailyquests.ODailyQuests;
+import com.ordwen.odailyquests.tools.MainConfigCache;
 import com.ordwen.odailyquests.externs.hooks.eco.VaultHook;
 import org.bukkit.ChatColor;
-import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 
-import java.io.File;
 import java.util.Locale;
 
 /** Optional reroll charging. Missing configuration means rerolls remain free. */
@@ -20,12 +19,14 @@ public final class RerollCostService {
 
     private RerollCostService() {}
 
-    private static YamlConfiguration config() {
-        return YamlConfiguration.loadConfiguration(new File(ODailyQuests.INSTANCE.getDataFolder(), "config.yml"));
+    private static FileConfiguration config() {
+        // Reroll menu clicks run on a player's region thread. Do not block that
+        // thread by parsing config.yml for every click, charge, or message.
+        return MainConfigCache.get();
     }
 
     public static Payment tryCharge(Player player) {
-        YamlConfiguration cfg = config();
+        FileConfiguration cfg = config();
         if (!cfg.getBoolean("reroll_cost.enabled", false) || player.hasPermission("odailyquests.reroll.free")) {
             return Payment.free();
         }
@@ -81,7 +82,7 @@ public final class RerollCostService {
 
     public static void sendChargedMessage(Player player, Payment payment) {
         if (payment == null || !payment.charged()) return;
-        YamlConfiguration cfg = config();
+        FileConfiguration cfg = config();
         String message = cfg.getString("reroll_cost.charged_message", "&eReroll cost: &6%amount% %type%&e.");
         if (message != null && !message.isBlank()) {
             player.sendMessage(ChatColor.translateAlternateColorCodes('&', message
@@ -90,7 +91,7 @@ public final class RerollCostService {
         }
     }
 
-    private static void sendInsufficient(Player player, YamlConfiguration cfg, double amount, String type) {
+    private static void sendInsufficient(Player player, FileConfiguration cfg, double amount, String type) {
         String message = cfg.getString("reroll_cost.insufficient_message", "&cYou need %amount% %type% to reroll a quest.");
         if (message != null) {
             player.sendMessage(ChatColor.translateAlternateColorCodes('&', message

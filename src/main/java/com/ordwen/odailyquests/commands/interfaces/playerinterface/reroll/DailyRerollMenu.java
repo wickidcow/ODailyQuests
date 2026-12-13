@@ -133,7 +133,7 @@ public final class DailyRerollMenu implements Listener {
         final int slot = event.getRawSlot();
         if (holder.mode == Mode.CHOICE) {
             if (slot == CHOICE_REROLL_ONE) {
-                openSingle(player);
+                scheduleInventoryTransition(player, () -> openSingle(player));
             } else if (slot == CHOICE_REROLL_ALL) {
                 final boolean success = RerollService.rerollAll(player);
                 showDailyMenuAfterAction(player, success);
@@ -144,7 +144,7 @@ public final class DailyRerollMenu implements Listener {
         }
 
         if (slot == 22) {
-            openChoice(player);
+            scheduleInventoryTransition(player, () -> openChoice(player));
             return;
         }
 
@@ -159,10 +159,24 @@ public final class DailyRerollMenu implements Listener {
             player.closeInventory();
             return;
         }
-        final Inventory daily = ODailyQuests.INSTANCE.getInterfacesManager()
-                .getPlayerQuestsInterface().getPlayerQuestsInterface(player);
-        if (daily != null) player.openInventory(daily);
-        else player.closeInventory();
+        scheduleInventoryTransition(player, () -> {
+            final Inventory daily = ODailyQuests.INSTANCE.getInterfacesManager()
+                    .getPlayerQuestsInterface().getPlayerQuestsInterface(player);
+            if (daily != null) player.openInventory(daily);
+            else player.closeInventory();
+        });
+    }
+
+    /**
+     * InventoryClickEvent callbacks must not synchronously open another menu.
+     * Always transition on the player's owning entity region on the next tick,
+     * so the original click transaction finishes before the new view opens.
+     */
+    private static void scheduleInventoryTransition(Player player, Runnable transition) {
+        ODailyQuests.morePaperLib.scheduling().entitySpecificScheduler(player).runDelayed(
+                () -> {
+                    if (player.isOnline()) transition.run();
+                }, () -> {}, 1L);
     }
 
     private static void fill(Inventory inventory) {

@@ -63,6 +63,18 @@
   packet mining, **not** natural survival crafting or inventory claims.
 - Return command-reward error messages to the recipient's entity scheduler;
   never send a player message from the global-region console callback.
+- Protect click-based GET/manual quest claims against quest-chain map
+  replacement and player logout/reload: use immutable entry snapshots and
+  skip stale progression instances instead of iterating a mutable live map
+  or dereferencing missing player quests.
+- Serve reroll costs and messages from the existing reload-aware config cache
+  instead of parsing config.yml on every Folia region-thread GUI click.
+- Open reroll follow-up menus on the player's next entity tick, after the
+  inventory-click transaction completes; avoid synchronous nested GUI opens.
+- Extend the isolated Folia fixture with real 1.21.11 inventory clicks for
+  GET-quest claims and single-quest rerolls, counting actual console-command
+  rewards and checking daily limits. Temporary synthetic assignments must be
+  restored before player data is saved.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

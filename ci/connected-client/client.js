@@ -18,6 +18,8 @@ let closing = false
 let failed = false
 const regionClient = username === 'ODQRegionA' || username === 'ODQRegionB'
 let openWindowId = null
+let openWindowState = null
+let windowsOpened = 0
 let guiClickSent = false
 let digSent = false
 let worldReady = false
@@ -42,26 +44,54 @@ client.on('position', packet => {
 // Real network click, not a Bukkit-synthesized InventoryClickEvent.
 // The CI-only server probe opens the default /dquests menu with Close at slot 36.
 if (regionClient) {
-  client.on('open_window', packet => {
-    if (openWindowId !== null) return
-    openWindowId = packet.windowId
-    console.log('ODQ_WIRE_GUI_OPEN ' + username + ' window=' + openWindowId)
-  })
-  client.on('window_items', packet => {
-    if (guiClickSent || openWindowId === null || packet.windowId !== openWindowId) return
-    if (!Number.isInteger(packet.stateId)) throw new Error('Missing container state ID')
-    guiClickSent = true
+  const click = slot => {
+    if (openWindowId === null || !Number.isInteger(openWindowState)) {
+      throw new Error('Cannot click before inventory state is synchronized')
+    }
     client.write('window_click', {
       windowId: openWindowId,
-      stateId: packet.stateId,
-      slot: 36,
+      stateId: openWindowState,
+      slot,
       mouseButton: 0,
       mode: 0,
       changedSlots: [],
       cursorItem: null
     })
-    console.log('ODQ_WIRE_GUI_CLICK ' + username + ' slot=36')
+    console.log('ODQ_WIRE_GUI_CLICK ' + username + ' slot=' + slot
+      + ' count=' + windowsOpened)
+  }
+  client.on('open_window', packet => {
+    // The same player subsequently opens claim/reroll menus.
+    openWindowId = packet.windowId
+    openWindowState = null
+    windowsOpened++
+    console.log('ODQ_WIRE_GUI_OPEN ' + username + ' window=' + openWindowId
+      + ' count=' + windowsOpened)
   })
+  client.on('window_items', packet => {
+    if (openWindowId === null || packet.windowId !== openWindowId) return
+    if (!Number.isInteger(packet.stateId)) throw new Error('Missing container state ID')
+    openWindowState = packet.stateId
+    console.log('ODQ_WIRE_GUI_READY ' + username + ' count=' + windowsOpened)
+    if (!guiClickSent) {
+      guiClickSent = true
+      click(36)
+    }
+  })
+  client.on('set_slot', packet => {
+    if (packet.windowId === openWindowId && Number.isInteger(packet.stateId)) {
+      openWindowState = packet.stateId
+    }
+  })
+  client.on('close_window', packet => {
+    if (openWindowId === packet.windowId) {
+      openWindowId = null
+      openWindowState = null
+    }
+  })
+  // The controller calls this only after the corresponding server-side fixture
+  // has opened its menu, and the client received the matching window_items.
+  client.odqClick = click
 }
 client.on('error', error => { failed = true; console.error('ODQ_WIRE_FAIL', String(error)) })
 client.on('kick_disconnect', packet => { failed = true; console.error('ODQ_WIRE_FAIL kick', JSON.stringify(packet)) })
@@ -73,6 +103,16 @@ client.on('end', reason => {
   process.exit(failed ? 1 : 0)
 })
 input.on('line', line => {
+  if (regionClient && /^click (10|11)$/.test(line)) {
+    try {
+      client.odqClick(Number(line.split(' ')[1]))
+    } catch (error) {
+      failed = true
+      console.error('ODQ_WIRE_FAIL click', String(error))
+      client.end('Invalid CI menu click')
+    }
+    return
+  }
   if (regionClient && !digSent && /^dig -?\d+ -?\d+ -?\d+$/.test(line)) {
     const [x, y, z] = line.split(' ').slice(1).map(Number)
     if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(z) ||

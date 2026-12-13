@@ -66,6 +66,24 @@ restores the original assignment. This is not a natural survival crafting
 or quest-claim test. Release only after reviewing remaining production
 behavior on isolated player data.
 
+## Current follow-up candidate (pending new-head CI)
+
+- Clickable quest commands take immutable assignment snapshots and check the
+  original progression object is still current before each action. This
+  handles quest-chain replacement during iteration and disconnected players.
+- Reroll costs use `MainConfigCache` (invalidation on reload). GUI transitions
+  are scheduled on the player's next entity/region tick.
+- The disposable Folia 26.3 test performs an actual client-side GET quest
+  menu click using one STONE, and requires **exactly one command reward**
+  and one completion event. It restores the original assignments before any
+  persistence check, just as the mining fixture does.
+- The same test opens the Daily Reroll choice GUI as the connected player,
+  clicks "Reroll One Quest," clicks the first quest, and verifies that one
+  daily reroll was consumed. Reroll limits remain the server default.
+- These tests are **unverified until this commit passes its own CI**. The
+  existing green evidence is for `bfa05c5`. No natural survival crafting,
+  external economy settlement, or Folia/Leaf 26.4 runtime certification yet.
+
 ## Remaining owner checks
 
 Back up `plugins/ODailyQuests/` and verify the candidate on a disposable
