@@ -284,6 +284,14 @@ def start_clients(phase, cycle, server_log):
                  (server_log,))
             client.stdin.write(b"click 11\n")
             client.stdin.flush()
+            # A definite Vault FAILURE must leave the quest incomplete and
+            # reopen an unchanged GET menu without crediting any totals.
+            wait(server, server_log, "ODQ_FOLIA_MONEY_RETRY_READY initial " + name, 120,
+                 tuple(item[3] for item in clients))
+            wait(client, path, "ODQ_WIRE_GUI_READY " + name + " count=8", 90,
+                 (server_log,))
+            client.stdin.write(b"click 11\n")
+            client.stdin.flush()
             wait(server, server_log, "ODQ_FOLIA_MONEY_PASS initial " + name, 120,
                  tuple(item[3] for item in clients))
     for name in names:
@@ -367,8 +375,12 @@ try:
                         "Survival crafting command reward was not delivered exactly once")
                 require(server_log.count("ODQ_FOLIA_CRAFT_COMPLETION initial " + name + " count=1") == 1,
                         "Survival crafting completion event did not fire exactly once")
+                require(server_log.count("ODQ_FOLIA_VAULT_WITHDRAW_REJECT_PASS initial " + name) == 1,
+                        "Rejected Vault reroll withdrawal changed money or allowance")
                 require(server_log.count("ODQ_FOLIA_VAULT_REROLL_PASS initial " + name) == 1,
                         "Paid reroll did not withdraw seven currency units exactly once")
+                require(server_log.count("ODQ_FOLIA_MONEY_RETRY_READY initial " + name) == 1,
+                        "Rejected MONEY reward was not safely claimable again")
                 require(server_log.count("ODQ_FOLIA_MONEY_PASS initial " + name) == 1,
                         "Actual GET money reward failed or deposited more than once")
         require("ODQ_FOLIA_FAIL" not in server_log, "Region probe detected failure")
@@ -419,8 +431,10 @@ try:
                    "native SURVIVAL workbench craft result: cancelled first click + successful second click",
                    "four OAK_PLANKS and exactly one CRAFT quest command reward",
                    "VaultUnlocked 2.21.0 with test-only Economy service",
+                   "rejected reroll withdrawal preserves money and daily limit",
                    "successful paid reroll withdraws exactly 7.0",
-                   "genuine GET money claim deposits exactly 12.5 once",
+                   "rejected GET MONEY reward preserves quest and all totals",
+                   "genuine retry GET money claim deposits exactly 12.5 once",
                    "advancement", "reroll counts", "lifetime totals",
                    "category totals", "clean player and server shutdown",
                    "SQLite-only bounded 12-player region tick baseline"],
