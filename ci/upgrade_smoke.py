@@ -168,8 +168,16 @@ try:
             "v3.0.15 did not initialize its original config")
     config = data_folder / "config.yml"
     settings = config.read_text(encoding="utf-8")
-    require('storage_mode: "' + storage + '"' in settings,
-            "3.0.15 did not use requested backend")
+    # The genuine 3.0.15 updater rewrites config.yml as Bukkit YAML,
+    # typically removing double quotes. Check the *effective* mode, not
+    # a formatting detail of the originally bundled config resource.
+    mode_lines = [line for line in settings.splitlines()
+                  if line.startswith("storage_mode:")]
+    require(len(mode_lines) == 1, "Expected exactly one storage_mode in old config")
+    actual_mode = (mode_lines[0].split(":", 1)[1]
+                   .split("#", 1)[0].strip().strip("'\""))
+    require(actual_mode.upper() == storage.upper(),
+            "3.0.15 changed storage backend unexpectedly: " + actual_mode)
     # Preserve an owner-style custom comment across the actual upgrade.
     owner_marker = "# ODQ_CI_OWNER_CUSTOM_CONFIGURATION_MUST_SURVIVE_UPGRADE"
     require(owner_marker not in settings, "Owner test marker existed before fixture")
