@@ -1,6 +1,7 @@
 package com.ordwen.odailyquests.probe;
 
 import com.ordwen.odailyquests.events.listeners.crate.CrateOpenListener;
+import com.ordwen.odailyquests.api.events.QuestCompletedEvent;
 import com.ordwen.odailyquests.quests.player.PlayerQuests;
 import com.ordwen.odailyquests.quests.player.QuestsManager;
 import com.ordwen.odailyquests.quests.player.progression.Progression;
@@ -51,12 +52,21 @@ public final class CrateRuntimeProbe extends JavaPlugin implements Listener {
     private int limit = 1, callbacks, actualBatch, actualRewards;
     private boolean cancel;
     private boolean sawCancellation;
+    private int questRewardCommands;
 
     @Override public void onEnable() {
         if (!Boolean.getBoolean("odq.connected.crate.probe")
                 || Bukkit.getOnlineMode() || !"127.0.0.1".equals(Bukkit.getIp())) {
             throw new IllegalStateException("Refusing to run crate fixture outside isolated loopback server");
         }
+        var credit = getCommand("odqprobecredit");
+        require(credit != null, "missing CI-only credit command");
+        credit.setExecutor((sender, command, alias, args) -> {
+            require(sender == Bukkit.getConsoleSender(), "credit command must execute as console");
+            require(args.length == 1 && PLAYER.equals(args[0]), "unexpected credit recipient");
+            questRewardCommands++;
+            return true;
+        });
         api = Bukkit.getServicesManager().load(ExcellentCratesAPI.class);
         require(api != null && CrateOpenListener.status().contains("v7 pipeline executor"), "provider hook not registered");
         pipeline = api.getCratesAPI().pipeline();
@@ -135,13 +145,60 @@ public final class CrateRuntimeProbe extends JavaPlugin implements Listener {
                 check(player, "cancelled", matching, null, true, 4, true, 0, 0, 0);
                 check(player, "aborted-no-rewards", empty, null, false, 1, false, 0, 0, 0);
                 check(player, "duplicate-delivery", duplicate, null, false, 1, false, 1, 2, 4);
-                getLogger().info("ODQ_CRATE_PASS all native pipeline progression cases");
+                checkQuestCompletionAndRewards(player);
             } catch (Throwable failure) {
                 getLogger().log(java.util.logging.Level.SEVERE, "ODQ_CRATE_FAIL", failure);
             } finally {
                 QuestsManager.getActiveQuests().put(player.getName(), original);
             }
         }, 40L);
+    }
+
+    /**
+     * Exercise a genuine connected player's completion event and command-reward delivery.
+     * A cancelled or stale completion must not pay, and repeated delivery must count once.
+     * The fixture never writes these synthetic assignments to player persistence.
+     */
+    private void checkQuestCompletionAndRewards(Player player) {
+        var quest = new BasicQuest(0, "ci_completion", "Completion safety fixture", "easy",
+                List.of(), "CUSTOM", new ItemStack(Material.PAPER), 1,
+                new ItemStack(Material.PAPER), "1",
+                new Reward(RewardType.COMMAND, List.of("odqprobecredit %player%"), ""),
+                List.of(), List.of(), false, List.of(), List.of());
+        var stale = new Progression(1, 1, false);
+        var active = new Progression(1, 1, false);
+        Map<AbstractQuest, Progression> assignments = new LinkedHashMap<>();
+        assignments.put(quest, active);
+        PlayerQuests current = new PlayerQuests(System.currentTimeMillis(), assignments);
+        QuestsManager.getActiveQuests().put(player.getName(), current);
+        int before = questRewardCommands;
+
+        QuestCompletedEvent cancelled = new QuestCompletedEvent(player, active, quest);
+        cancelled.setCancelled(true);
+        Bukkit.getPluginManager().callEvent(cancelled);
+        require(!active.isAchieved() && current.getTotalAchievedQuests() == 0,
+                "cancelled completion advanced progress");
+
+        Bukkit.getPluginManager().callEvent(new QuestCompletedEvent(player, stale, quest));
+        require(!stale.isAchieved() && !active.isAchieved() && current.getTotalAchievedQuests() == 0,
+                "stale completion paid a replaced progression");
+
+        Bukkit.getPluginManager().callEvent(new QuestCompletedEvent(player, active, quest));
+        Bukkit.getPluginManager().callEvent(new QuestCompletedEvent(player, active, quest));
+        require(active.isAchieved() && current.getTotalAchievedQuests() == 1,
+                "valid completion or duplicate accounting failed");
+        require(current.getAchievedQuests() == 1, "completed quest total is not one");
+
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            try {
+                require(questRewardCommands == before + 1,
+                        "command reward expected once, got " + (questRewardCommands - before));
+                getLogger().info("ODQ_CRATE_COMPLETION_PASS cancelled, stale, valid, duplicate reward");
+                getLogger().info("ODQ_CRATE_PASS all native pipeline progression and completion cases");
+            } catch (Throwable failure) {
+                getLogger().log(java.util.logging.Level.SEVERE, "ODQ_CRATE_FAIL", failure);
+            }
+        }, 10L);
     }
 
     private Crate makeCrate(String id, String name, boolean withReward) {

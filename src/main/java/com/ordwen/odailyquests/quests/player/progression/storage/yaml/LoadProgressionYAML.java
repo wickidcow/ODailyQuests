@@ -59,10 +59,10 @@ public class LoadProgressionYAML extends ProgressionLoader {
     ) {
         Debugger.write("Player " + playerName + " has data in progression file.");
 
-        final long timestamp = playerSection.getLong(".timestamp");
-        final int achievedQuests = playerSection.getInt(".achievedQuests");
-        final int totalAchievedQuests = playerSection.getInt(".totalAchievedQuests");
-        final int recentRerolls = playerSection.getInt(".recentRolls");
+        final long timestamp = playerSection.getLong("timestamp");
+        final int achievedQuests = playerSection.getInt("achievedQuests");
+        final int totalAchievedQuests = playerSection.getInt("totalAchievedQuests");
+        final int recentRerolls = readRecentRerolls(playerSection);
 
         final StoredPlayerProgression data = new StoredPlayerProgression(
                 timestamp,
@@ -94,9 +94,17 @@ public class LoadProgressionYAML extends ProgressionLoader {
         registerLoadedPlayerQuests(player, activeQuests, totalAchievedQuestsByCategory, quests, data, sendStatusMessage);
     }
 
+    /** The writer uses recentRerolls. Older files may have the legacy recentRolls key. */
+    static int readRecentRerolls(ConfigurationSection playerSection) {
+        if (playerSection.isSet("recentRerolls")) {
+            return Math.max(0, playerSection.getInt("recentRerolls"));
+        }
+        return Math.max(0, playerSection.getInt("recentRolls", 0));
+    }
+
     private LinkedHashMap<AbstractQuest, Progression> loadPlayerQuestsFromConfig(String playerName, ConfigurationSection playerSection) {
         final LinkedHashMap<AbstractQuest, Progression> quests = new LinkedHashMap<>();
-        final ConfigurationSection questsSection = playerSection.getConfigurationSection(".quests");
+        final ConfigurationSection questsSection = playerSection.getConfigurationSection("quests");
 
         if (questsSection == null) {
             handleMissingQuests(playerName);

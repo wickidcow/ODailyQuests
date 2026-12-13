@@ -11,6 +11,12 @@
 - Extend isolated startup/Doctor testing to published Purpur 26.4,
   Folia 26.3 and Leaf 26.3 builds, reusing the existing smoke-build artifact.
 - Run expensive CI for PRs or mainline rather than duplicate branch pushes.
+- Reject cancelled quest completion events and stale delayed completions from
+  earlier quest assignments, and prevent duplicate reward accounting.
+- Restore `recentRerolls` in YAML storage, retaining a fallback for
+  historical `recentRolls` data; reroll limits now persist through reconnects.
+- Extend the real-player ExcellentCrates 7.3 test with cancelled, stale,
+  valid and duplicate completion assertions and an exactly-once command reward.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

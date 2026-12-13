@@ -3,3 +3,6 @@ version: '1.0.0'
 main: com.ordwen.odailyquests.probe.CrateRuntimeProbe
 api-version: '1.21.11'
 depend: [ODailyQuests, ExcellentCrates, nightcore]
+commands:
+  odqprobecredit:
+    description: Isolated test-only marker for exactly-once quest command rewards

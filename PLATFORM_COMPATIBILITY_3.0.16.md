@@ -8,13 +8,13 @@ require a Java 25 runtime, even though the plugin targets Java 21 bytecode.
 
 | Server | Version | Evidence | Status |
 | --- | --- | --- | --- |
-| Paper | 1.21.11 | API compile + real server startup/Doctor for 3.0.15 | Previously passed; recheck candidate |
-| Paper | 26.3 | API compile + runtime and connected-crate cases for 3.0.15 | Previously passed; recheck candidate |
-| Paper | 26.4 | API compile + alpha server startup/Doctor for 3.0.15 | Experimental; recheck candidate |
-| Purpur | 26.4 | Experimental vendor build; newly added isolated startup/Doctor | Pending CI |
-| Folia | 26.3 | Official published build; newly added isolated startup/Doctor | Pending CI |
+| Paper | 1.21.11 | API compile + real-server startup/Doctor on Java 21 | PASS (c775a5e) |
+| Paper | 26.3 | API compile, runtime smoke, connected ExcellentCrates 7.3 pipeline | PASS (c775a5e) |
+| Paper | 26.4 | API compile + alpha server startup/Doctor | PASS, experimental (c775a5e) |
+| Purpur | 26.4 | Experimental vendor server startup/Doctor | PASS, experimental (c775a5e) |
+| Folia | 26.3 | Official server startup/Doctor | PASS (c775a5e); connected regions not tested |
 | Folia | 26.4 | No official published build confirmed | Not yet testable |
-| Leaf | 26.3 | Official experimental GitHub release; newly added startup/Doctor | Pending CI |
+| Leaf | 26.3 | Experimental vendor release startup/Doctor, with first-launch bootstrap | PASS, experimental (c775a5e) |
 | Leaf | 26.4 | No official published build confirmed | Not yet testable |
 
 Version sources: https://papermc.io/downloads/paper ,
@@ -27,16 +27,34 @@ https://github.com/Winds-Studio/Leaf/releases .
 - Compile against the Paper 1.21.11, 26.2, 26.3 and 26.4 APIs, emit Java 21
   bytecode (classfile major version 65).
 - Run existing Paper smoke tests on 1.21.11, 26.3, and 26.4, including selected
-  legacy and v7 ExcellentCrates scenarios.
+  legacy and v7 ExcellentCrates scenarios. The 1.21.11 real-server smoke uses
+  Java 21, rather than relying only on a classfile compatibility check.
+- A connected Paper 26.3 player exercises real ExcellentCrates v7 pipelines
+  and a plugin command reward. The test asserts that cancelled, stale and
+  duplicate completions cannot pay rewards and that a valid completion pays
+  once. This is **not** a test of client GUI interactions or Folia multi-region behavior.
 - Reuse the same built plugin JAR to test available Purpur 26.4, Folia 26.3
   and Leaf 26.3 releases. Download from official sources, verify published
   checksums, start isolated worlds, inspect `/dqadmin doctor`, and stop cleanly.
+- Leaf is a two-stage launcher (QuantumLeaper). The smoke harness generates
+  the initial `leaf-loader.yml` before launching its actual server.
 - Avoid duplicate full CI on feature-branch pushes and pull requests.
 - **Do not claim 26.4 Folia or Leaf testing** based on a 26.3 server JAR.
   Add 26.4 coverage only when the vendors publish testable builds.
 - Startup/Doctor testing is not complete multiplayer gameplay verification.
   Folia additionally needs players in independent regions, quest and reward
   transactions, reload/restart tests, and no thread-ownership exceptions.
+
+## Evidence
+
+Previous complete CI on PR #15 commit `c775a5e`:
+- Build and JUnit: https://github.com/wickidcow/ODailyQuests/actions/runs/49133085644
+- Paper API matrix (1.21.11, 26.2, 26.3, 26.4):
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49133085615
+- Real-server startup/Doctor, Leaf bootstrap, Folia 26.3 and connected
+  ExcellentCrates: https://github.com/wickidcow/ODailyQuests/actions/runs/49133085683
+
+New candidate tests must be rerun before merging this additional patch.
 
 ## Owner acceptance checklist
 
