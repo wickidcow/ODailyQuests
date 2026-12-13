@@ -1,40 +1,23 @@
 package com.ordwen.odailyquests.quests.player.progression.storage.sql;
 
-import com.ordwen.odailyquests.ODailyQuests;
 import com.ordwen.odailyquests.configuration.essentials.Database;
 import com.ordwen.odailyquests.configuration.essentials.Debugger;
 import com.ordwen.odailyquests.configuration.essentials.Logs;
 import com.ordwen.odailyquests.enums.SQLQuery;
 import com.ordwen.odailyquests.enums.StorageMode;
-import com.ordwen.odailyquests.quests.types.AbstractQuest;
-import com.ordwen.odailyquests.quests.player.PlayerQuests;
-import com.ordwen.odailyquests.quests.player.progression.Progression;
+import com.ordwen.odailyquests.quests.player.progression.storage.ProgressionSnapshot;
 import com.ordwen.odailyquests.tools.PluginLogger;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 
 public class SaveProgressionSQL {
 
     /* instance of SQLManager */
     private final SQLManager sqlManager;
-
-    /**
-     * Grouped player save data.
-     */
-    private record PlayerSaveData(
-            String playerName,
-            String playerUuid,
-            long timestamp,
-            int achievedQuests,
-            int totalAchievedQuests,
-            int recentRerolls,
-            Map<AbstractQuest, Progression> quests,
-            Map<String, Integer> totalAchievedByCategory
-    ) {
-    }
 
     /**
      * Constructor.
@@ -45,76 +28,30 @@ public class SaveProgressionSQL {
         this.sqlManager = sqlManager;
     }
 
-    /**
-     * Save player quests progression.
-     *
-     * @param playerName       name of the player.
-     * @param playerUuid       player uuid.
-     * @param playerQuests     player quests.
-     * @param isServerStopping whether the server is stopping or a migration is in progress.
-     */
-    public void saveProgression(String playerName, String playerUuid, PlayerQuests playerQuests, boolean isServerStopping) {
-        if (playerQuests == null) {
-            PluginLogger.warn("Impossible to save progression for player " + playerName + " because playerQuests is null.");
-            PluginLogger.warn("It can happen if the server is starting/reloading and the player's quests are not loaded yet.");
+    /** Persist one immutable snapshot on the serialized IO worker. */
+    public void saveProgression(ProgressionSnapshot data) {
+        if (data == null) {
+            PluginLogger.warn("Skipping null player progression snapshot");
             return;
         }
-
-        Debugger.write("Entering saveProgression method for player " + playerName);
-
-        final long timestamp = playerQuests.getTimestamp();
-        final int achievedQuests = playerQuests.getAchievedQuests();
-        final int totalAchievedQuests = playerQuests.getTotalAchievedQuests();
-        final int recentRerolls = playerQuests.getRecentlyRolled();
-
-        final Map<AbstractQuest, Progression> quests = playerQuests.getQuests();
-        final Map<String, Integer> totalAchievedByCategory = playerQuests.getTotalAchievedQuestsByCategory();
-
-        final PlayerSaveData data = new PlayerSaveData(
-                playerName,
-                playerUuid,
-                timestamp,
-                achievedQuests,
-                totalAchievedQuests,
-                recentRerolls,
-                quests,
-                totalAchievedByCategory
-        );
-
-        if (isServerStopping) {
-            Debugger.write("Saving player " + playerName + " progression (server is stopping or migration is in progress).");
-            saveDatas(data);
-        } else {
-            ODailyQuests.morePaperLib.scheduling().asyncScheduler().run(() -> {
-                Debugger.write("Saving player " + playerName + " progression asynchronously");
-                saveDatas(data);
-            });
-        }
+        saveDatas(data);
     }
 
-    /**
-     * Save player quests progression.
-     *
-     * @param data grouped player save data.
-     */
-    private void saveDatas(PlayerSaveData data) {
+    private void saveDatas(ProgressionSnapshot data) {
         final String playerName = data.playerName();
 
         try (final Connection conn = sqlManager.getConnection()) {
             if (conn == null) {
-                PluginLogger.error("Database connection unavailable");
-                return;
+                throw new IllegalStateException("Database connection unavailable for " + playerName);
             }
             saveDatasTransactional(conn, data);
         } catch (SQLException e) {
-            Debugger.write("An error occurred while saving player " + playerName + " data (connection).");
-            Debugger.write(e.getMessage());
-            PluginLogger.error("An error occurred while saving player " + playerName + " data (connection).");
-            PluginLogger.error(e.getMessage());
+            PluginLogger.error("Unable to commit player progression for " + playerName + ": " + e);
+            throw new IllegalStateException("SQL progression save failed for " + playerName, e);
         }
     }
 
-    private void saveDatasTransactional(Connection conn, PlayerSaveData data) throws SQLException {
+    private void saveDatasTransactional(Connection conn, ProgressionSnapshot data) throws SQLException {
         final String playerName = data.playerName();
         final String playerUuid = data.playerUuid();
         final long timestamp = data.timestamp();
@@ -122,7 +59,7 @@ public class SaveProgressionSQL {
         final int totalAchievedQuests = data.totalAchievedQuests();
         final int recentRerolls = data.recentRerolls();
 
-        Map<AbstractQuest, Progression> quests = data.quests();
+        List<ProgressionSnapshot.QuestRow> quests = data.quests();
         Map<String, Integer> totalAchievedByCategory = data.totalAchievedByCategory();
 
         final boolean oldAutoCommit = conn.getAutoCommit();
@@ -176,18 +113,15 @@ public class SaveProgressionSQL {
                 progressionStatement.setString(1, playerUuid);
 
                 int index = 0;
-                for (Map.Entry<AbstractQuest, Progression> entry : quests.entrySet()) {
-                    final AbstractQuest quest = entry.getKey();
-                    final Progression progression = entry.getValue();
-
+                for (ProgressionSnapshot.QuestRow row : quests) {
                     progressionStatement.setInt(2, index);
-                    progressionStatement.setInt(3, quest.getQuestIndex());
-                    progressionStatement.setString(4, quest.getCategoryName());
-                    progressionStatement.setInt(5, progression.getAdvancement());
-                    progressionStatement.setInt(6, progression.getRequiredAmount());
-                    progressionStatement.setDouble(7, resolveRewardAmount(quest, progression));
-                    progressionStatement.setBoolean(8, progression.isAchieved());
-                    progressionStatement.setInt(9, progression.getSelectedRequiredIndex());
+                    progressionStatement.setInt(3, row.questIndex());
+                    progressionStatement.setString(4, row.category());
+                    progressionStatement.setInt(5, row.advancement());
+                    progressionStatement.setInt(6, row.requiredAmount());
+                    progressionStatement.setDouble(7, row.rewardAmount());
+                    progressionStatement.setBoolean(8, row.achieved());
+                    progressionStatement.setInt(9, row.selectedRequiredIndex());
 
                     progressionStatement.addBatch();
 
@@ -234,20 +168,4 @@ public class SaveProgressionSQL {
         }
     }
 
-    /**
-     * Resolve and cache the reward amount for a quest progression.
-     *
-     * @param quest       the quest.
-     * @param progression the progression.
-     * @return the resolved reward amount.
-     */
-    private double resolveRewardAmount(AbstractQuest quest, Progression progression) {
-        if (progression.hasRewardAmount()) {
-            return progression.getRewardAmount();
-        }
-
-        final double resolved = quest.getReward().resolveRewardAmount();
-        progression.setRewardAmount(resolved);
-        return resolved;
-    }
 }

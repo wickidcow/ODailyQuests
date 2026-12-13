@@ -17,6 +17,17 @@
   historical `recentRolls` data; reroll limits now persist through reconnects.
 - Extend the real-player ExcellentCrates 7.3 test with cancelled, stale,
   valid and duplicate completion assertions and an exactly-once command reward.
+- Capture immutable progress, rerolls, selected requirements and resolved
+  reward amounts before writing to SQL or YAML, so logout saves never follow
+  mutable quest objects across threads.
+- Serialize progression saves and following login-load dispatches, and drain
+  pending writes before a storage reload or clean shutdown.
+- Save progression.yml through atomic file replacement; use a stable snapshot
+  of each player's YAML subtree while loading.
+- Save connected players' progression **before**, not after, reloading storage
+  files and connection pools. Keep live assignments if a flush fails.
+- Add regression tests for immutable snapshots, write ordering/error reporting,
+  and YAML save/load round-trips without changing existing progression schema.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

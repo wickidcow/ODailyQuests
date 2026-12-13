@@ -302,7 +302,7 @@ public final class ODailyQuests extends JavaPlugin {
             // Daemon IO workers alone do not guarantee queued snapshots reach disk.
             StreakService.flushOnShutdown();
             CommunityQuestService.flushOnShutdown();
-            if (databaseManager != null) databaseManager.close();
+            if (databaseManager != null) databaseManager.shutdown();
         }
         PluginLogger.info("Plugin is shutting down...");
     }

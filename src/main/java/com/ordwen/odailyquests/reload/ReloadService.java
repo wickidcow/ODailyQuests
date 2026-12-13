@@ -54,17 +54,21 @@ public class ReloadService {
      */
     public void saveConnectedPlayerQuests() {
         final Map<String, PlayerQuests> activeQuests = new HashMap<>(QuestsManager.getActiveQuests());
+        final Map<String, PlayerQuests> queued = new HashMap<>();
         for (Map.Entry<String, PlayerQuests> entry : activeQuests.entrySet()) {
             final Player player = Bukkit.getPlayer(entry.getKey());
             if (player == null) {
-                Debugger.write("Impossible to save progression for player " + entry.getKey() + " because the player is offline.");
-                PluginLogger.warn("Impossible to save progression for player " + entry.getKey() + " because the player is offline.");
+                Debugger.write("Cannot save progression for offline player " + entry.getKey());
+                PluginLogger.warn("Unable to save the active in-memory progression for disconnected player " + entry.getKey());
                 continue;
             }
-
-            plugin.getDatabaseManager().saveProgressionForPlayer(player.getName(), player.getUniqueId().toString(), entry.getValue());
-            QuestsManager.getActiveQuests().remove(entry.getKey());
+            plugin.getDatabaseManager().saveProgressionForPlayer(
+                    player.getName(), player.getUniqueId().toString(), entry.getValue());
+            queued.put(entry.getKey(), entry.getValue());
         }
+        // Keep the live assignment in memory if the old storage rejects a write.
+        plugin.getDatabaseManager().flushPendingWrites();
+        queued.forEach((name, assignment) -> QuestsManager.getActiveQuests().remove(name, assignment));
     }
 
     /**
@@ -72,6 +76,12 @@ public class ReloadService {
      */
     public void reload() {
         try {
+            // Saving *after* files/database reload loses unsaved player data.
+            // Persist to the old store before replacing its configuration and connection pool.
+            if (plugin.getDatabaseManager().isReady()) {
+                saveConnectedPlayerQuests();
+            }
+
             /* load files */
             plugin.getFilesManager().load();
             ODQReloadEvent.call(plugin, ReloadPhase.FILES_LOADED);
@@ -95,7 +105,6 @@ public class ReloadService {
                 ODQReloadEvent.call(plugin, ReloadPhase.CONTENT_LOADED);
             }
 
-            saveConnectedPlayerQuests();
             ODQReloadEvent.call(plugin, ReloadPhase.PLAYERS_SAVED);
 
             final boolean sendStatusOnReload = ReloadMessage.shouldSendOnReload();

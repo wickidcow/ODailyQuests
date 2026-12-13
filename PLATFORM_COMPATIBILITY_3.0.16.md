@@ -56,6 +56,20 @@ Previous complete CI on PR #15 commit `c775a5e`:
 
 New candidate tests must be rerun before merging this additional patch.
 
+## Additional persistence hardening (unverified candidate patch)
+
+- Capture fixed player progression values on the caller's event thread rather
+  than retaining live quest maps across asynchronous saves.
+- FIFO writes prevent a reconnect's load dispatch from overtaking its earlier
+  logout save. Drain before reload/shutdown, and abort reload on write errors.
+- The YAML writer uses temporary-file replacement. The YAML loader snapshots
+  the player's subtree under the same monitor to avoid reading partial writes.
+- Isolated JUnit tests cover snapshot immutability, FIFO ordering, and YAML
+  round trips. **Full restart/rapid-reconnect tests for SQL and Folia remain
+  outstanding**; current smoke tests alone do not certify them.
+- Only the previously verified SHA `7fb38f9` has completed the full platform
+  matrix. Check the new PR head's CI separately before promotion.
+
 ## Owner acceptance checklist
 
 Make a backup of the `plugins/ODailyQuests/` directory. On a separate test

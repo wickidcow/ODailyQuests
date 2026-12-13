@@ -30,16 +30,29 @@ public class LoadProgressionYAML extends ProgressionLoader {
 
         ODailyQuests.morePaperLib.scheduling().asyncScheduler().run(() -> {
             Debugger.write("Running async task to load progression of " + playerName + " from YAML file.");
-            final FileConfiguration config = progressionFile.getConfig();
             final Player player = Bukkit.getPlayer(playerName);
-
             if (player == null) {
                 handlePlayerDisconnected(playerName);
                 return;
             }
 
-            final String playerUuid = player.getUniqueId().toString();
-            final ConfigurationSection playerSection = config.getConfigurationSection(playerUuid);
+            // The YAML writer serializes updates on the progression IO queue. Take
+            // a stable copy of just this player's subtree to avoid reading a map
+            // while another player is being saved in the same progression.yml.
+            final ConfigurationSection playerSection;
+            synchronized (progressionFile) {
+                final FileConfiguration config = progressionFile.getConfig();
+                final ConfigurationSection live = config.getConfigurationSection(player.getUniqueId().toString());
+                if (live == null) {
+                    playerSection = null;
+                } else {
+                    org.bukkit.configuration.file.YamlConfiguration snapshot = new org.bukkit.configuration.file.YamlConfiguration();
+                    for (String key : live.getKeys(true)) {
+                        if (!live.isConfigurationSection(key)) snapshot.set(key, live.get(key));
+                    }
+                    playerSection = snapshot;
+                }
+            }
 
             if (playerSection == null) {
                 handleNewPlayer(playerName, activeQuests);
