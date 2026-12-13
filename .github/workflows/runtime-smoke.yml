@@ -160,6 +160,34 @@ jobs:
           cp ci/crate-probe-plugin.yml crate-probe-classes/plugin.yml
           jar --create --file crate-runtime-probe.jar -C crate-probe-classes .
           python3 ci/connected_crates.py smoke-server connected-crates crate-runtime-probe.jar
+      - name: Download and pin actual published 3.0.15 release JAR for upgrade test
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p upgrade-release
+          curl --fail --location --retry 3 \
+            -H 'User-Agent: ODailyQuests-3.0.15-to-3.0.16-CI/1.0' \
+            'https://github.com/wickidcow/ODailyQuests/releases/download/v3.0.15/ODailyQuests3.0.15.jar' \
+            -o upgrade-release/ODailyQuests3.0.15.jar
+          # Digest is pinned to GitHub's published 3.0.15 asset metadata.
+          echo '37571a32b40ab234b462da0f3ded1028da43050a860a485eff411a14cdf56250  upgrade-release/ODailyQuests3.0.15.jar' | sha256sum --check
+      - name: Compile CI-only old-to-new player-state upgrade probe
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          CP="$(find smoke-server -type f -name '*.jar' -printf '%p:' | sed 's/:$//')"
+          mkdir -p upgrade-probe-classes
+          javac --release 21 -cp "$CP" -d upgrade-probe-classes ci/UpgradeRuntimeProbe.java
+          cp ci/upgrade-probe-plugin.yml upgrade-probe-classes/plugin.yml
+          jar --create --file upgrade-probe.jar -C upgrade-probe-classes .
+      - name: Upgrade actual 3.0.15 saved YAML data to 3.0.16 on Paper 26.3
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        run: python3 ci/upgrade_smoke.py smoke-server connected-crates upgrade-release/ODailyQuests3.0.15.jar upgrade-probe.jar upgraded-yaml YAML
+      - name: Upgrade actual 3.0.15 saved SQLite data to 3.0.16 on Paper 26.3
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        run: python3 ci/upgrade_smoke.py smoke-server connected-crates upgrade-release/ODailyQuests3.0.15.jar upgrade-probe.jar upgraded-sqlite SQLite
       - name: Upload evidence (no third-party binaries)
         if: always()
         uses: actions/upload-artifact@v7
@@ -174,6 +202,16 @@ jobs:
             connected-crates/server.console.log
             connected-crates/client.console.log
             connected-crates/receipt.json
+            upgraded-yaml/before-server.console.log
+            upgraded-yaml/after-server.console.log
+            upgraded-yaml/clients/*.log
+            upgraded-yaml/input-sha256.json
+            upgraded-yaml/receipt.json
+            upgraded-sqlite/before-server.console.log
+            upgraded-sqlite/after-server.console.log
+            upgraded-sqlite/clients/*.log
+            upgraded-sqlite/input-sha256.json
+            upgraded-sqlite/receipt.json
           if-no-files-found: warn
 
   fork-smoke:

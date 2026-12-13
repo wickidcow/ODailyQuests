@@ -4,7 +4,7 @@ Minimum supported Minecraft **1.21.11**; the plugin retains Java **21**
 classfile bytecode (classfile major 65). Minecraft 26.x server builds use
 Java **25** at runtime.
 
-## Latest fully verified head — `8e6d6b5` (13 December 2026)
+## Latest fully verified head — `5775b68` (13 December 2026)
 
 | Server | Tested version | Evidence | Status |
 | --- | --- | --- | --- |
@@ -17,20 +17,21 @@ Java **25** at runtime.
 | Leaf | 26.3 | Vendor release startup/Doctor and two-stage launcher bootstrap | PASS (experimental) |
 | Leaf | 26.4 | No direct 26.4 Leaf runtime job | NOT TESTED |
 
-Verified CI for commit `8e6d6b5`:
-- Build/JUnit and production JAR: https://github.com/wickidcow/ODailyQuests/actions/runs/49151929134
-- API compilation for 1.21.11, 26.2, 26.3 and 26.4:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49151929086
+Verified CI for commit `5775b68`:
+- Build/JUnit and candidate JAR: https://github.com/wickidcow/ODailyQuests/actions/runs/49154473363
+- API compilation for 1.21.11, 26.2, 26.3 and 26.4 (one rate-limited
+  Maven Central download was retried as a single job and passed):
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49154473341
 - **10/10 runtime jobs PASS**:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49151929105
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49154473351
 - Folia two-player client/server logs and per-storage receipts:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49151929105/artifacts/16691969009
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49154473351/artifacts/16693098510
 
 All player data in CI belongs to fresh disposable offline/loopback test
 worlds. The Folia fixture is **test-only**, not bundled with the published
 ODailyQuests plugin.
 
-## New candidate: real survival crafting (pending current-head CI)
+## Verified connected-player survival crafting (Folia 26.3)
 
 The same two 1.21.11 network clients are tested on Folia 26.3 in **SURVIVAL**
 mode with a genuine 3×3 workbench and the vanilla OAK_LOG → four
@@ -47,10 +48,33 @@ quest by four, and produce **exactly one** completion event and command
 reward. The temporary quest is restored before the existing initial →
 rapid reconnect → server restart checks for SQLite, YAML and MySQL 8.4.
 
-**These assertions are not certified until the new commit passes CI.**
-They do not yet cover every crafting recipe, crafting-table interactions
+These tests **passed on `5775b68`** for two remote Folia players on
+SQLite, YAML and MySQL 8.4. They do not cover every crafting recipe,
+crafting-table interactions
 where the client places all ingredients by hand, connected third-party
 economy settlement, or Folia/Leaf **26.4** runtime.
+
+## Candidate: actual released v3.0.15 → v3.0.16 upgrade (pending CI)
+
+The isolated stable Paper 26.3 job now runs the **published v3.0.15 JAR**
+and verifies its release asset SHA-256, rather than preparing simulated
+v3.0.15 database rows. A connected Minecraft 1.21.11 client receives
+real daily quests from that JAR. A test-only probe snapshots quest
+identifiers, requirements, completed flags, advancements, resolved reward
+amounts, selected-required indexes, timestamp, rerolls and lifetime/
+category totals, then quits to force actual old-version persistence.
+
+A byte-for-byte backup of the old plugin data directory is made **before**
+replacing only the old plugin JAR with v3.0.16. The same client reconnects
+to the **same world and original configuration**, and the new plugin must
+load all values identically. The fixture also verifies an owner's custom
+config comment survives and the backup is unchanged. Two separate
+test worlds check **YAML and SQLite**. MySQL cross-version migration and
+production-specific addon configs remain future acceptance work.
+
+This is **pending current-commit CI**; do not claim a live upgrade passed
+until the isolated logs and result receipts confirm it. This fixture
+does not read or write AlbionMC production data.
 
 ## Owner acceptance before publication
 

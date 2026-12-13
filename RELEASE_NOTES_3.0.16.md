@@ -82,7 +82,18 @@
   without ingredient loss, progression or reward. Its second click must
   complete exactly four CRAFT quest progress and one console reward.
   Restore the original quests before existing SQLite/YAML/MySQL
-  reconnect/restart checks. This is fixture-only until new-head CI passes.
+  reconnect/restart checks. All six successful crafts and six cancelled
+  attempts were verified on `5775b68` with no duplicate rewards.
+- Extend isolated acceptance with an **actual released 3.0.15 → 3.0.16**
+  upgrade on stable Paper 26.3. Download the signed-by-digest published
+  3.0.15 artifact, join a disposable offline player, mutate genuine
+  assigned quests through a CI-only test plugin, and save with 3.0.15.
+  Take a complete byte-for-byte backup, change **only** the JAR, reconnect
+  on 3.0.16 and verify quest identities, selected item indexes,
+  requirements, advancement, reward amounts, lifetime/category totals,
+  timestamp and rerolls. Confirm the original config comment survives.
+  Test YAML and SQLite independently; leave MySQL upgrade certification
+  and production-specific addon fixtures for owner acceptance.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are
