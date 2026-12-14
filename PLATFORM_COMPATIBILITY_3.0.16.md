@@ -97,6 +97,23 @@ The improved reroll behavior passed build/JUnit, all four API compiles,
 and all ten runtime jobs at `004ce72`, including connected Folia
 SQLite/YAML/MySQL scenarios and published 3.0.15 YAML/SQLite upgrades.
 
+## Real third-party persisted economy verification (new CI)
+
+A new isolated Paper **1.21.11** acceptance job downloads the officially
+published **EssentialsX 2.22.0** JAR and VaultUnlocked **2.21.0**, verifies
+their pinned published hashes, and joins a real offline whitelisted
+1.21.11 protocol client on a disposable loopback-only server.
+
+Unlike the Folia memory-backed provider, EssentialsX uses a real persisted
+account file. The test checks ODailyQuests' actual Vault provider binding,
+a refused insufficient-funds reroll, an accepted **7.0** debit, an accepted
+**12.5** MONEY reward, clean shutdown, existence of persisted account
+data and **105.5** restored balance after the server process restarts.
+This is a direct service-level settlement test, not a second native GUI
+claim test or a representative full server load benchmark.
+
+**Status: PENDING — not yet a passing result until new-head CI confirms it.**
+
 ## Remaining acceptance limits
 
 The published v3.0.15 plugin descriptor does not supply MySQL Connector/J;

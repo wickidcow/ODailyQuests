@@ -140,6 +140,17 @@
   callback. Existing command-entry points remain supported. The real
   connected Folia client test asserts that the selected quest actually
   changes. Verified in the `004ce72` build, API and full runtime matrix.
+- Add an isolated **real persistent economy** acceptance job on official
+  Paper 1.21.11 with VaultUnlocked 2.21.0 and EssentialsX 2.22.0, using
+  pinned provider binary digests. The CI-only probe checks a real Vault
+  account, insufficient-funds protection, a 7.0 MONEY reroll charge,
+  a 12.5 MONEY reward deposit, clean shutdown, and balance restoration
+  from the real provider's saved account after a fresh server process.
+  This does not claim production full-stack TPS or a native quest GUI
+  flow; previous Folia tests separately exercise native menu clicks
+  with a disposable in-memory economy. New job awaits its own CI.
+- Order ODailyQuests after EssentialsX when installed, so its Vault
+  economy service is available during the plugin's startup hook.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

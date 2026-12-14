@@ -1,0 +1,202 @@
+"""Isolated Paper 1.21.11 + VaultUnlocked + actual persisted EssentialsX economy.
+
+Tests real Vault MONEY reroll charges, insufficient funds, quest payouts, and
+a clean server restart. Uses only fresh loopback-only offline test players.
+Never touches any production data, persistent runner directory, or credentials.
+"""
+import hashlib
+import json
+import pathlib
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import uuid
+
+source = pathlib.Path(sys.argv[1]).resolve()
+root = pathlib.Path(sys.argv[2]).resolve()
+probe = pathlib.Path(sys.argv[3]).resolve()
+client_dir = pathlib.Path(__file__).resolve().parent / "connected-client"
+player_name = "ODQEcoProbe"
+output_logs = {}
+processes = []
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read(path):
+    return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+
+def wait(proc, logfile, marker, seconds, extras=()):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        logs = (read(logfile), *(read(extra) for extra in extras))
+        require(all("ODQ_ECON_FAIL" not in s and "ODQ_WIRE_FAIL" not in s for s in logs),
+                "A fixture or real economy provider failed; inspect uploaded logs")
+        if marker in logs[0]:
+            return
+        require(proc.poll() is None, "Fixture process exited before " + marker)
+        time.sleep(0.4)
+    raise RuntimeError("Timed out waiting for " + marker)
+
+
+def stop_process(proc):
+    if proc is None or proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
+require(not root.exists(), "Refusing to reuse prior economy test data")
+require(source != root, "Source and test directories must differ")
+root.mkdir(parents=True)
+plugins = root / "plugins"
+plugins.mkdir()
+(root / "clients").mkdir()
+shutil.copyfile(source / "paper.jar", root / "paper.jar")
+for jar in (source / "plugins").glob("*.jar"):
+    shutil.copyfile(jar, plugins / jar.name)
+require(len(list(plugins.glob("ODailyQuests-*.jar"))) == 1,
+        "Expected exactly one 3.0.16 candidate")
+require((plugins / "EssentialsX.jar").is_file()
+        and (plugins / "VaultUnlocked.jar").is_file(),
+        "Real economy dependencies are missing")
+shutil.copyfile(probe, plugins / "ODQPersistentEconomyProbe.jar")
+
+config = plugins / "ODailyQuests" / "config.yml"
+config.parent.mkdir()
+defaults = pathlib.Path(__file__).resolve().parent.parent / "src/main/resources/config.yml"
+raw = defaults.read_text(encoding="utf-8")
+require("reroll_cost:" not in raw, "Unexpected default reroll configuration")
+config.write_text(raw + "\nreroll_cost:\n  enabled: true\n"
+                  "  type: MONEY\n  amount: 7.0\n", encoding="utf-8")
+(root / "eula.txt").write_text("eula=true\n")
+player_id = str(uuid.UUID(bytes=hashlib.md5(
+    ("OfflinePlayer:" + player_name).encode()).digest(), version=3))
+(root / "whitelist.json").write_text(json.dumps(
+    [{"uuid": player_id, "name": player_name}]) + "\n")
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+(root / "server.properties").write_text(
+    f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\n"
+    "white-list=true\nenforce-whitelist=true\nenforce-secure-profile=false\n"
+    "level-type=minecraft:flat\ngenerate-structures=false\n"
+    "max-players=1\nspawn-protection=0\nview-distance=2\nsimulation-distance=2\n"
+    "pause-when-empty-seconds=-1\nenable-rcon=false\nenable-query=false\n"
+)
+inputs = {f.name: digest(f) for f in (root / "plugins").glob("*.jar")}
+inputs["paper.jar"] = digest(root / "paper.jar")
+
+try:
+    for phase in ("initial", "restart"):
+        server_path = root / (phase + "-server.console.log")
+        client_path = root / "clients" / (phase + "-client.console.log")
+        output_logs[phase] = (server_path, client_path)
+        server = client = None
+        with server_path.open("wb") as server_log, client_path.open("wb") as client_log:
+            try:
+                server = subprocess.Popen(
+                    ["java", "-Dodq.persistent.economy.probe=true",
+                     "-Dodq.persistent.economy.phase=" + phase,
+                     "-Xms512M", "-Xmx2G", "-jar", "paper.jar", "--nogui"],
+                    cwd=root, stdin=subprocess.PIPE, stdout=server_log,
+                    stderr=subprocess.STDOUT)
+                processes.append(server)
+                wait(server, server_path, "Done (", 420)
+                require("Starting minecraft server version 1.21.11" in read(server_path),
+                        "Economy fixture loaded the wrong Minecraft version")
+                wait(server, server_path, "ODQ_ECON_BOOT " + phase, 20)
+                client = subprocess.Popen(
+                    ["node", str(client_dir / "client.js"), str(port), player_name],
+                    cwd=client_dir, stdin=subprocess.PIPE, stdout=client_log,
+                    stderr=subprocess.STDOUT)
+                processes.append(client)
+                wait(client, client_path, "ODQ_WIRE_LOGIN 1.21.11 " + player_name, 90,
+                     (server_path,))
+                wait(server, server_path, "ODQ_ECON_PASS " + phase, 120, (client_path,))
+                client.stdin.write(b"quit\n")
+                client.stdin.flush()
+                require(client.wait(timeout=40) == 0, "Real wire player did not quit cleanly")
+                wait(server, server_path, "ODQ_ECON_QUIT " + phase, 45)
+                server.stdin.write(b"stop\n")
+                server.stdin.flush()
+                require(server.wait(timeout=120) == 0, "Economy provider did not shut down cleanly")
+                require("ODQ_ECON_FAIL" not in read(server_path),
+                        "Persistent economy fixture reported failure")
+            finally:
+                stop_process(client)
+                stop_process(server)
+        if phase == "initial":
+            userdata = root / "plugins" / "Essentials" / "userdata" / (player_id + ".yml")
+            require(userdata.is_file() and userdata.stat().st_size > 0,
+                    "EssentialsX did not persist its real account to disk")
+            require((root / "plugins" / "ODailyQuests").is_dir(),
+                    "ODailyQuests did not persist its own data directory")
+        print("PASS: actual EssentialsX Vault economy " + phase
+              + " and clean restart lifecycle", flush=True)
+finally:
+    for p in processes:
+        stop_process(p)
+    for phase, (server_log, client_log) in output_logs.items():
+        print("--- " + phase + " server (tail) ---\n"
+              + "\n".join(read(server_log).splitlines()[-90:]), flush=True)
+        print("--- " + phase + " wire client ---\n" + read(client_log), flush=True)
+
+for phase, (server_path, client_path) in output_logs.items():
+    server_log = read(server_path)
+    client_log = read(client_path)
+    require(server_log.count("ODQ_ECON_PASS " + phase) == 1,
+            "Missing or duplicate real-provider phase: " + phase)
+    require(server_log.count("ODQ_ECON_QUIT " + phase) == 1,
+            "Missing clean player quit: " + phase)
+    require("ODQ_WIRE_LOGIN 1.21.11 " + player_name in client_log
+            and "ODQ_WIRE_QUIT " + player_name in client_log,
+            "Missing native client lifecycle: " + phase)
+require("insufficientRejected=true charged=7.0 payout=12.5 balance=105.5"
+        in read(output_logs["initial"][0]), "Initial real economy amounts incorrect")
+require("persisted=105.5" in read(output_logs["restart"][0]),
+        "Restart did not recover balance from third-party account file")
+require(all(digest(root / filename) == expected
+            if filename == "paper.jar" else digest(plugins / filename) == expected
+            for filename, expected in inputs.items()),
+        "Downloaded server or plugin binary changed during fixture")
+
+(root / "receipt.json").write_text(json.dumps({
+    "status": "PASS",
+    "source": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+    "server": "Paper 1.21.11 (official stable build)",
+    "economy": "Official EssentialsX 2.22.0, persisted default userdata",
+    "vault": "Official VaultUnlocked 2.21.0",
+    "wire": "real 1.21.11 offline/whitelisted loopback client",
+    "phases": ["initial", "restart"],
+    "checks": [
+        "ODailyQuests uses actual EssentialsX Vault Economy service",
+        "insufficient-funds paid reroll does not debit balance",
+        "ODailyQuests paid MONEY reroll debits 7.0",
+        "ODailyQuests MONEY quest payout deposits 12.5",
+        "initial final balance 105.5",
+        "clean shutdown writes third-party economy account to disk",
+        "restarted server reads same persisted balance of 105.5",
+    ],
+    "inputs_sha256": inputs,
+    "logs_sha256": {
+        phase: {"server": digest(paths[0]), "client": digest(paths[1])}
+        for phase, paths in output_logs.items()
+    },
+    "limitations": "Tests real provider API settlement and durable account storage, not full native GET quest GUI or production full-stack TPS.",
+}, indent=2) + "\n", encoding="utf-8")
+print("PASS: EssentialsX real-provider persistence across server restart", flush=True)

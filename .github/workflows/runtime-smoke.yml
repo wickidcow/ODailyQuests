@@ -389,3 +389,91 @@ jobs:
             connected-folia-mysql/clients/*.log
             connected-folia-mysql/receipt.json
           if-no-files-found: warn
+
+  persistent-economy-smoke:
+    needs: build
+    name: Paper 1.21.11 / real persisted EssentialsX Vault economy
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install pinned real 1.21.11 wire client
+        working-directory: ci/connected-client
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@v8
+        with:
+          name: smoke-plugin
+          path: smoke-plugin
+      - name: Download and verify official Paper, VaultUnlocked, EssentialsX
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p economy-source/plugins
+          UA='ODailyQuests-persistent-economy-CI/1.0 (https://github.com/wickidcow/ODailyQuests)'
+          BUILDS="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" \
+            'https://fill.papermc.io/v3/projects/paper/versions/1.21.11/builds')"
+          BUILD="$(jq -c 'first(.[] | select(.channel == "STABLE")) // empty' <<< "$BUILDS")"
+          test -n "$BUILD"
+          PAPER_URL="$(jq -er '.downloads."server:default".url' <<< "$BUILD")"
+          PAPER_SHA="$(jq -er '.downloads."server:default".checksums.sha256' <<< "$BUILD")"
+          curl --fail --location --retry 3 -H "User-Agent: $UA" "$PAPER_URL" \
+            -o economy-source/paper.jar
+          printf '%s  %s\n' "$PAPER_SHA" economy-source/paper.jar | sha256sum --check
+
+          # Official EssentialsX 2.22.0 release (supported on Paper 1.21.11).
+          # Pinned to its GitHub release asset digest, never a mutable 'latest'.
+          curl --fail --location --retry 3 -H "User-Agent: $UA" \
+            'https://github.com/EssentialsX/Essentials/releases/download/2.22.0/EssentialsX-2.22.0.jar' \
+            -o economy-source/plugins/EssentialsX.jar
+          echo 'bda4685105977fca2e209820a9f0ad24275bd103390a03236f38e59bfdac58e6  economy-source/plugins/EssentialsX.jar' \
+            | sha256sum --check
+
+          # VaultUnlocked 2.21.0 is the official server plugin. The economy
+          # service is registered by EssentialsX, NOT by a CI-only memory provider.
+          VAULT_META="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" \
+            'https://api.modrinth.com/v2/project/vaultunlocked/version')"
+          VAULT_FILE="$(jq -cer 'first(.[] | select(.version_number == "2.21.0")
+            | .files[] | select(.primary == true))' <<< "$VAULT_META")"
+          VAULT_URL="$(jq -er '.url' <<< "$VAULT_FILE")"
+          VAULT_SHA="$(jq -er '.hashes.sha512' <<< "$VAULT_FILE")"
+          [[ "$VAULT_SHA" =~ ^[0-9a-f]{128}$ ]]
+          curl --fail --location --retry 3 -H "User-Agent: $UA" "$VAULT_URL" \
+            -o economy-source/plugins/VaultUnlocked.jar
+          printf '%s  %s\n' "$VAULT_SHA" economy-source/plugins/VaultUnlocked.jar \
+            | sha512sum --check
+          cp smoke-plugin/ODailyQuests-*.jar economy-source/plugins/
+          sha256sum economy-source/paper.jar economy-source/plugins/*.jar \
+            | tee economy-source/input-sha256.txt
+      - name: Compile disposable persistent-economy probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          CP="$(find economy-source -type f -name '*.jar' -printf '%p:' | sed 's/:$//')"
+          mkdir -p persistent-economy-probe-classes
+          javac --release 21 -cp "$CP" -d persistent-economy-probe-classes \
+            ci/PersistentEconomyProbe.java
+          cp ci/persistent-economy-probe-plugin.yml persistent-economy-probe-classes/plugin.yml
+          jar --create --file persistent-economy-probe.jar \
+            -C persistent-economy-probe-classes .
+      - name: Real provider money debit, payout and persisted restart
+        run: python3 ci/persistent_economy.py economy-source persistent-economy persistent-economy-probe.jar
+      - name: Upload real-economy receipts and logs (no accounts or third-party binaries)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: persistent-economy-paper-1.21.11
+          path: |
+            economy-source/input-sha256.txt
+            persistent-economy/receipt.json
+            persistent-economy/initial-server.console.log
+            persistent-economy/restart-server.console.log
+            persistent-economy/clients/initial-client.console.log
+            persistent-economy/clients/restart-client.console.log
+          if-no-files-found: warn

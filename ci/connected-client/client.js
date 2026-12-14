@@ -5,7 +5,7 @@ const protocol = require('minecraft-protocol')
 const mcData = require('minecraft-data')('1.21.11')
 const port = Number(process.argv[2])
 const username = process.argv[3] || 'ODQCrateProbe'
-if (!['ODQCrateProbe', 'ODQRegionA', 'ODQRegionB'].includes(username) &&
+if (!['ODQCrateProbe', 'ODQRegionA', 'ODQRegionB', 'ODQEcoProbe'].includes(username) &&
     !/^ODQLoad0[0-9]$/.test(username)) throw new Error('Unapproved fixture player')
 if (!Number.isInteger(port) || port < 1 || port > 65535 ||
     require('minecraft-protocol/package.json').version !== '1.68.0' ||

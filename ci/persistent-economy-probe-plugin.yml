@@ -1,0 +1,5 @@
+name: ODQPersistentEconomyProbe
+version: "1.0"
+main: com.ordwen.odailyquests.probe.PersistentEconomyProbe
+api-version: "1.21.11"
+depend: [ODailyQuests, Vault, Essentials]
