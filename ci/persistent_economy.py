@@ -230,6 +230,8 @@ require(read(output_logs["initial"][0]).count("ODQ_ECON_SWITCH_PASS initial") ==
         "Late CMI-style provider adoption or cross-economy refund guard was not verified")
 for marker in ("ODQ_ECON_UNCERTAIN_WITHDRAW_PASS initial",
                "ODQ_ECON_UNCERTAIN_DEPOSIT_PASS initial",
+               "ODQ_ECON_NULL_WITHDRAW_PASS initial",
+               "ODQ_ECON_NULL_DEPOSIT_PASS initial",
                "ODQ_ECON_REJECTED_PASS initial"):
     require(read(output_logs["initial"][0]).count(marker) == 1,
             "Missing or duplicate provider exception/refusal verification: " + marker)
@@ -268,6 +270,8 @@ require(all(digest(root / filename) == expected
         "cross-provider automatic refund blocked; fixture reconciled deliberately",
         "provider commits reroll withdrawal then throws: UNCONFIRMED, exactly one charge, manual reconciliation",
         "provider commits MONEY reward then throws: UNCONFIRMED, exactly one deposit, manual reconciliation",
+        "provider charges and returns null: unconfirmed withdrawal, no blind refund, manual reconciliation",
+        "provider credits and returns null: UNCONFIRMED reward, no duplicate replay",
         "definite provider refusal for debit and deposit leaves real balance unchanged",
         "all fault injection runs on a disposable Vault service backed by a real " + economy_kind + " account",
         "clean shutdown writes third-party economy account to disk",

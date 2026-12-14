@@ -3,7 +3,7 @@
 Minimum server version: Minecraft **1.21.11**. Plugin output targets
 Java **21** bytecode; Minecraft 26.x server runtimes use Java **25**.
 
-## Last fully verified candidate: `004ce72` — December 13, 2026
+## Last fully verified candidate: `9a48808` — December 14, 2026
 
 | Platform | Actual runtime | Verification | Result |
 | --- | --- | --- | --- |
@@ -16,16 +16,16 @@ Java **21** bytecode; Minecraft 26.x server runtimes use Java **25**.
 | Folia | 26.4 | Vendor-specific runtime not tested | NOT VERIFIED |
 | Leaf | 26.4 | Vendor-specific runtime not tested | NOT VERIFIED |
 
-Verified CI for `004ce72`:
-- Build, JUnit, production JAR: https://github.com/wickidcow/ODailyQuests/actions/runs/49188501493
-- Paper API compilation for 1.21.11, 26.2, 26.3 and 26.4:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49188501474
-- **10/10 runtime jobs**:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49188501481
-- Folia client/server logs and SQLite/YAML/MySQL receipts:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49188501481/artifacts/16707143291
-- Released 3.0.15 to candidate 3.0.16 YAML/SQLite old-JAR upgrade:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49156108523/artifacts/16694301136
+Verified CI for `9a48808`:
+- Build, JUnit, distributable JAR: https://github.com/wickidcow/ODailyQuests/actions/runs/49209670159
+- Paper API compilation for 1.21.11, 26.2, 26.3, 26.4:
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49209670182
+- **15/15 runtime workflow jobs, including five real economy configurations**:
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49209670220
+- Folia region/client logs, SQLite/YAML/MySQL receipts:
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49209670220/artifacts/16716382718
+- Genuine published 3.0.15→3.0.16 YAML/SQLite/MySQL old-JAR upgrades:
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49209670220/artifacts/16716795344
 
 The Folia connected-player checks verify actual client-originated quest-menu
 Close clicks, GET claims, daily rerolls, creative stone digging, SURVIVAL
@@ -112,24 +112,16 @@ data and **105.5** restored balance after the server process restarts.
 This is a direct service-level settlement test, not a second native GUI
 claim test or a representative full server load benchmark.
 
-**Status: PENDING**. The first new-head run confirmed the official
-EssentialsX/VaultUnlocked download hashes but the disposable probe failed
-to compile because Paper 1.21.11's launcher does not expose Bukkit API
-classes to javac. This follow-up uses the official **Spigot 1.21.11 Bukkit-compatible
-API subset only for javac** after the standalone Paper API JAR caused
-missing transitive Kyori Adventure classes. The running test server
-remains official Paper 1.21.11. Fresh verification is required. The same first run's 12-player Folia load fixture timed
-out before all clients connected; its owner-region readiness barrier
-has been widened without changing production performance thresholds.
-Paper 26.2 API compile encountered external Maven Central HTTP 429;
-the compatibility workflow now reduces simultaneous Gradle requests.
-A subsequent Folia receipt showed all ten load regions passing and then a
-reconnecting fixture client killed by a slime before its native inventory
-click. The disposable flat world now disables hostile mobs so reconnect
-checks measure player scheduling rather than world combat. Leaf's public
-GitHub release lookup returned HTTP 403 from the shared runner IP and now
-uses the workflow's read-only GitHub token **only for api.github.com**.
-These fixture changes await their own CI verification.
+**Current status: PASS** for EssentialsX, OpenEco, XConomy and
+standalone xMoney real wallets (five bridge/provider combinations).
+Early CI iterations exposed a missing standalone compiler API,
+Maven Central HTTP 429 limits, a server-join slime attack in the
+disposable Folia flat world, and unauthenticated GitHub API rate
+limits for Leaf. Those test-fixture issues were corrected; the
+latest complete run passed. The test probe compiles against the
+official Spigot 1.21.11 Bukkit API subset but executes on real
+official Paper 1.21.11. No production code was modified to work
+around the runner-only limitations.
 
 ## Legacy Vault, VaultUnlocked, CMI and other economy providers
 
@@ -148,10 +140,13 @@ reconciliation is necessary.
 
 | Bridge | Economy | Coverage in isolated 3.0.16 CI |
 | --- | --- | --- |
-| VaultUnlocked 2.21.0 | EssentialsX 2.22.0 | Real account, Vault charges, rewards, restart verified on `bb8f2e2`; provider switching pending new CI |
-| Classic Vault 1.7.3 | EssentialsX 2.22.0 | Official legacy JAR + real account/restart: **new CI pending** |
-| Either Vault API bridge | CMI + CMILib + CMIInjector or CMI Vault build | Standard service contract; synthetic late-provider test **pending**, actual licensed CMI binary **not tested** |
-| Either Vault API bridge | Other economy plugins exposing the standard Vault Economy service | Uses the selected service; each plugin's real data store must be tested separately |
+| VaultUnlocked 2.21.0 | EssentialsX 2.22.0 | PASS: real wallet, paid reroll, MONEY reward, service switch, uncertain/failure cases and restart |
+| Classic Vault 1.7.3 | EssentialsX 2.22.0 | PASS: same real-wallet/restart cases |
+| VaultUnlocked 2.21.0 | OpenEco 1.7.0 | PASS: real SQLite wallet and restart |
+| VaultUnlocked 2.21.0 | XConomy Paper 2.26.3 | PASS: real SQLite wallet and restart |
+| xMoney's built-in classic Vault API | xMoney 1.0.1 (no separate Vault JAR) | PASS: real SQLite wallet and restart |
+| Standard Vault service contract | CMI + CMILib + Injector or CMI Vault build | CI-only late-provider service switching PASS; **actual licensed CMI binary NOT tested** |
+| Other compatible providers | The Newer Economy and untested wallet plugins | Standard API supported but vendor-specific real runtime unverified |
 
 **CMI setup:** Enable `Economy.Enabled: true` in CMI's config
 and install either its Vault-compatible build or CMI Economy Injector;
@@ -222,18 +217,19 @@ CI pinned upstream release 160749247/asset 174203790 and recorded
 SHA-256 `bba7f8923142042efa595861991b1d54676e26d216a788b83095611d12d202b3`.
 Evidence: https://github.com/wickidcow/ODailyQuests/actions/runs/49206632475/artifacts/16714622471
 
-Actual CMI and TheNewEconomy remain separate provider acceptance
-items. A new standalone xMoney 1.0.1 test is **pending** at the next
-CI head: it runs official Paper 1.21.11 with NO Vault or
-VaultUnlocked JAR, verifies the xMoney-provided standard API via
-the real connected client, and exercises 7.0 reroll charges,
-12.5 MONEY rewards, provider switching, explicit and uncertain
-financial results, and SQLite restart at 105.5.
+Actual CMI and The Newer Economy remain separate vendor acceptance
+items. Standalone **xMoney 1.0.1 PASS** on real Paper 1.21.11 without
+any Vault/VaultUnlocked JAR: the provider exposed its own standard API,
+the client exercised a 7.0 charge, 12.5 MONEY reward, service
+switching, explicit and exception-after-commit failures, and restored
+the exact 105.5 balance from `plugins/xMoney/money.db` after a
+clean server restart. SHA-256:
+`cc225c2fbaa2d2483da0bf4d05e94d5dca5925ac069037b9e21d6e1f8b8a157a`.
+Evidence: https://github.com/wickidcow/ODailyQuests/actions/runs/49209670220/artifacts/16715728695
 
-The official xMoney project describes its default wallet as
-`plugins/xMoney/money.db`. The test records the official Hangar
-version's downloaded SHA-256 for traceability, but makes **no
-compatibility claim** until the runtime test is green.
+**Pending at the next head**: an additional post-commit **null**
+receipt test ensures unconfirmed charge/reward status and no
+automatic duplicate payment across the existing provider suite.
 
 ## Remaining acceptance limits
 

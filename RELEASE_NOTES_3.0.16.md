@@ -92,8 +92,10 @@
   on 3.0.16 and verify quest identities, selected item indexes,
   requirements, advancement, reward amounts, lifetime/category totals,
   timestamp and rerolls. Confirm the original config comment survives.
-  Test YAML and SQLite independently; leave MySQL upgrade certification
-  and production-specific addon fixtures for owner acceptance.
+  Test YAML and SQLite independently, then run the historical MySQL 8.4
+  upgrade with an external CI-only legacy driver agent. All three
+  historical storage migrations passed at `9a7e2e7`. Production-specific
+  addon fixtures still require owner acceptance.
 - Extend Folia's real-client GUI tests with a SHA-512-verified official
   VaultUnlocked 2.21.0 plugin and a CI-only in-memory Bukkit Vault
   economy service. Verify an actual paid one-quest reroll withdraws
@@ -103,9 +105,11 @@
   before persistence. These six paid-reroll and MONEY claim scenarios
   passed on `2969f52`; they are **not** certification of a real owner's
   external economy backend.
-- The genuine published 3.0.15 JAR omits the MySQL JDBC driver
-  introduced by 3.0.16. Cross-version MySQL migration remains
-  unverified, unlike the passing YAML and SQLite 3.0.15-to-3.0.16 tests.
+- Published v3.0.15 omitted MySQL Connector/J; v3.0.16 supplies
+  it. The genuine 3.0.15→3.0.16 **MySQL 8.4** migration passed at
+  `9a7e2e7`, with real saved player records and a hashed old SQL
+  backup. The original old JAR received an external driver through
+  an isolated CI-only Java agent; the new JAR ran without it.
 - Fail closed on **rejected MONEY quest deposits**: inspect Vault's
   transaction response, cancel the achievement and leave the quest
   claimable with unchanged totals when the provider explicitly refuses.
@@ -223,8 +227,16 @@
   A genuine player must pass paid reroll/reward transactions,
   late-provider switching, refused/uncertain outcomes and
   clean SQLite `money.db` restart with balance 105.5.
-  **CI pending**; a passing result only covers the specified
-  xMoney release and default backend.
+  **Verified at `9a48808`**, including a persisted 105.5 wallet
+  after restart without an external Vault JAR. Only the specified
+  xMoney release and default SQLite backend are covered.
+- Treat missing (null) Vault transaction receipts as **UNCONFIRMED**,
+  not explicit refusals: a provider may have already debited a
+  reroll charge or credited a quest reward. Never encourage a blind
+  retry or automatically replay MONEY rewards until an administrator
+  reconciles the original provider ledger. Add real-wallet fault
+  injection for both post-commit null and post-commit exceptions
+  across all five verified economy configurations. **New-head CI pending.**
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

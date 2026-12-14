@@ -37,7 +37,10 @@ only the plugin JAR. The second stage starts 3.0.16 **without the agent**.
 The same saved player must retain quest identity, progress, category
 totals, rerolls and reward amounts through clean shutdown and restart.
 
-**Status: PENDING** until the new workflow passes. The test driver,
+**Status: VERIFIED** at `9a7e2e7` (reconfirmed at `9a48808`).
+The original 3.0.15 JAR wrote 1 player record, 5 quest progression
+records and 1 category-statistics row; the candidate recovered their
+original values without the old JVM agent. The test driver,
 Java agent and SQL dump remain isolated CI inputs, never distributed
 as plugin artifacts or used on production. Any successful CI test
 still requires a production database and config backup.

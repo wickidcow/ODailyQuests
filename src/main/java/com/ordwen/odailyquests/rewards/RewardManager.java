@@ -198,10 +198,20 @@ public class RewardManager {
         }
         try {
             final EconomyResponse result = provider.depositPlayer(player, amount);
-            if (result == null || !result.transactionSuccess()) {
-                PluginLogger.error("Vault rejected MONEY reward for " + player.getName()
-                        + " (" + amount + "): "
-                        + (result == null ? "null transaction response" : result.errorMessage));
+            if (result == null) {
+                // No response does not mean no payment. The provider could
+                // have credited the account before losing its receipt, so
+                // block replay of this quest until manual reconciliation.
+                PluginLogger.error("UNCONFIRMED Vault MONEY reward for " + player.getName()
+                        + " (" + amount + "): provider returned null after deposit. "
+                        + "Inspect the economy ledger before any retry.");
+                player.sendMessage(ChatColor.RED + "Your reward payment could not be confirmed. "
+                        + "This quest requires administrator review before it can be claimed again.");
+                return MoneySettlement.UNCONFIRMED;
+            }
+            if (!result.transactionSuccess()) {
+                PluginLogger.error("Vault explicitly rejected MONEY reward for " + player.getName()
+                        + " (" + amount + "): " + result.errorMessage);
                 player.sendMessage(ChatColor.RED
                         + "Your money reward was not deposited. You can claim it again after the economy recovers.");
                 return MoneySettlement.REJECTED;

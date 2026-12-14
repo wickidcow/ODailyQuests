@@ -9,7 +9,6 @@ import com.ordwen.odailyquests.rewards.RewardManager;
 import com.ordwen.odailyquests.rewards.RewardType;
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
-import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -298,6 +297,63 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
                 + " calls=1 depositedBeforeThrow=true automaticRetry=false"
                 + " reconciled=12.5");
 
+        // A missing receipt is just as ambiguous as an exception: the
+        // provider can commit to the persistent account and return null.
+        // Keep the reroll unconfirmed and block MONEY replay, never treat
+        // null as a definite refusal. Run against the real wallet here.
+        final FaultProvider missingWithdrawalReceipt = faultingProvider(
+                real, "withdrawPlayer", FaultMode.COMMIT_THEN_NULL);
+        Bukkit.getServicesManager().register(Economy.class,
+                missingWithdrawalReceipt.economy(), this, ServicePriority.Highest);
+        try {
+            require(VaultHook.getEconomy() == missingWithdrawalReceipt.economy(),
+                    "Null-withdrawal provider was not selected");
+            require(RerollCostService.tryCharge(player) == null,
+                    "Post-commit null withdrawal must not permit a reroll");
+            require(missingWithdrawalReceipt.calls().get() == 1,
+                    "Null-withdrawal unexpectedly executed more than once");
+            requireAmount(real, player, 98.5D,
+                    "Provider already charged 7.0 before returning null");
+        } finally {
+            Bukkit.getServicesManager().unregister(Economy.class,
+                    missingWithdrawalReceipt.economy());
+        }
+        require(VaultHook.getEconomy() == real,
+                "Original provider not restored after null withdrawal");
+        requireSuccess(real.depositPlayer(player, 7.0D),
+                "Operator-only reconciliation of null-withdrawal debit");
+        requireAmount(real, player, 105.5D, "post-null-withdrawal reconciliation");
+        getLogger().info("ODQ_ECON_NULL_WITHDRAW_PASS " + phase
+                + " calls=1 chargedBeforeNull=true automaticRefund=false reconciled=7.0");
+
+        final FaultProvider missingDepositReceipt = faultingProvider(
+                real, "depositPlayer", FaultMode.COMMIT_THEN_NULL);
+        Bukkit.getServicesManager().register(Economy.class,
+                missingDepositReceipt.economy(), this, ServicePriority.Highest);
+        try {
+            require(VaultHook.getEconomy() == missingDepositReceipt.economy(),
+                    "Null-deposit provider was not selected");
+            require(RewardManager.settleQuestMoneyReward(player,
+                            new Reward(RewardType.MONEY, 12.5D, ""),
+                            new Progression(1, 12.5D, 1, false))
+                            == RewardManager.MoneySettlement.UNCONFIRMED,
+                    "A null receipt after MONEY credit MUST be unconfirmed, never retryable");
+            require(missingDepositReceipt.calls().get() == 1,
+                    "Null-deposit unexpectedly executed more than once");
+            requireAmount(real, player, 118.0D,
+                    "Provider already credited 12.5 before returning null");
+        } finally {
+            Bukkit.getServicesManager().unregister(Economy.class,
+                    missingDepositReceipt.economy());
+        }
+        require(VaultHook.getEconomy() == real,
+                "Original provider not restored after null deposit");
+        requireSuccess(real.withdrawPlayer(player, 12.5D),
+                "Operator-only reconciliation of null-deposit credit");
+        requireAmount(real, player, 105.5D, "post-null-deposit reconciliation");
+        getLogger().info("ODQ_ECON_NULL_DEPOSIT_PASS " + phase
+                + " calls=1 depositedBeforeNull=true automaticRetry=false reconciled=12.5");
+
         // Definite, non-mutating failures remain retryable. Differentiate
         // these from the ambiguous exception paths above.
         final FaultProvider declinedWithdraw = faultingProvider(real, "withdrawPlayer", false);
@@ -342,8 +398,20 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
     private record FaultProvider(Economy economy, AtomicInteger calls) {
     }
 
+    private enum FaultMode {
+        THROW_AFTER_COMMIT,
+        COMMIT_THEN_NULL,
+        EXPLICIT_REFUSAL
+    }
+
     private FaultProvider faultingProvider(Economy original, String operation,
                                            boolean commitThenThrow) {
+        return faultingProvider(original, operation,
+                commitThenThrow ? FaultMode.THROW_AFTER_COMMIT : FaultMode.EXPLICIT_REFUSAL);
+    }
+
+    private FaultProvider faultingProvider(Economy original, String operation,
+                                           FaultMode mode) {
         final AtomicInteger calls = new AtomicInteger();
         final Economy proxy = (Economy) Proxy.newProxyInstance(
                 Economy.class.getClassLoader(),
@@ -365,7 +433,7 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
                             && args != null && args.length == 2
                             && args[0] instanceof Player && args[1] instanceof Double) {
                         calls.incrementAndGet();
-                        if (commitThenThrow) {
+                        if (mode != FaultMode.EXPLICIT_REFUSAL) {
                             try {
                                 final EconomyResponse result =
                                         (EconomyResponse) method.invoke(original, args);
@@ -374,7 +442,12 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
                             } catch (InvocationTargetException failure) {
                                 throw failure.getCause();
                             }
-                            throw new IllegalStateException("CI_ONLY: provider returned an exception AFTER committing");
+                            if (mode == FaultMode.COMMIT_THEN_NULL) {
+                                // Provider committed but lost the receipt.
+                                return null;
+                            }
+                            throw new IllegalStateException(
+                                    "CI_ONLY: provider threw AFTER committing");
                         }
                         return new EconomyResponse(0.0D,
                                 original.getBalance((Player) args[0]),

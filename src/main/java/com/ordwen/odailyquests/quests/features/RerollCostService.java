@@ -68,9 +68,20 @@ public final class RerollCostService {
                         return null;
                     }
                     final EconomyResponse result = provider.withdrawPlayer(player, amount);
-                    if (result == null || !result.transactionSuccess()) {
-                        PluginLogger.warn("Vault refused the reroll payment for " + player.getName()
-                                + ": " + (result == null ? "null transaction response" : result.errorMessage));
+                    if (result == null) {
+                        // A provider may debit the account and fail to return
+                        // its receipt. Unlike an explicit failure response,
+                        // null is UNKNOWN, so retrying could charge twice.
+                        PluginLogger.error("UNCONFIRMED Vault reroll charge for " + player.getName()
+                                + " (" + amount + "): provider returned null after withdrawal. "
+                                + "Verify the original economy ledger before retrying.");
+                        player.sendMessage(ChatColor.RED + "Your reroll charge could not be confirmed. "
+                                + "Contact an administrator before retrying.");
+                        return null;
+                    }
+                    if (!result.transactionSuccess()) {
+                        PluginLogger.warn("Vault explicitly refused the reroll payment for " + player.getName()
+                                + ": " + result.errorMessage);
                         player.sendMessage(ChatColor.RED + "Unable to charge the reroll cost. Please try again.");
                         return null;
                     }
