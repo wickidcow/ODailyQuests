@@ -2,7 +2,8 @@
 
 **Daily quests for Minecraft 1.21.11+ — [live installation and usage statistics on bStats](https://bstats.org/plugin/bukkit/ODailyQuests/36043).**
 
-[![ODailyQuests bStats — Live Statistics](https://img.shields.io/badge/bStats-Live%20Plugin%20Statistics-2979FF?logo=chartdotjs&logoColor=white)](https://bstats.org/plugin/bukkit/ODailyQuests/36043)
+[![Servers](https://img.shields.io/bstats/servers/36043?label=servers)](https://bstats.org/plugin/bukkit/ODailyQuests/36043)
+[![Players](https://img.shields.io/bstats/players/36043?label=players)](https://bstats.org/plugin/bukkit/ODailyQuests/36043)
 
 **ODailyQuests is now maintained and developed by [wickidcow](https://github.com/wickidcow)**, carrying the project forward for modern Minecraft servers while preserving the spirit, flexibility, and daily-quest experience that made the original plugin successful.
 
@@ -17,17 +18,26 @@ Maintained ODailyQuests releases target **Minecraft 1.21.11+**, compile against 
 
 ### 📥 [Download the latest ODailyQuests release](https://github.com/wickidcow/ODailyQuests/releases/latest)
 
-### 📊 Live bStats statistics
+## 📊 Live Statistics
 
-**[View the live ODailyQuests statistics dashboard →](https://bstats.org/plugin/bukkit/ODailyQuests/36043)**
+<p align="center">
+  <a href="https://bstats.org/plugin/bukkit/ODailyQuests/36043">
+    <img alt="Servers" src="https://img.shields.io/bstats/servers/36043?style=for-the-badge&label=Servers">
+  </a>
+  <a href="https://bstats.org/plugin/bukkit/ODailyQuests/36043">
+    <img alt="Players" src="https://img.shields.io/bstats/players/36043?style=for-the-badge&label=Players">
+  </a>
+</p>
 
-[![bStats — maintained ODailyQuests statistics](https://img.shields.io/badge/bStats-View%20Live%20Statistics-2979FF?logo=chartdotjs&logoColor=white)](https://bstats.org/plugin/bukkit/ODailyQuests/36043)
+<p align="center">
+  <a href="https://bstats.org/plugin/bukkit/ODailyQuests/36043">
+    <img src="https://bstats.org/signatures/bukkit/ODailyQuests.svg" alt="ODailyQuests bStats usage graph">
+  </a>
+</p>
 
-The public dashboard shows aggregate **servers**, **players online**, **Minecraft versions**, **plugin versions**, and other available charts. Data updates on bStats' publication schedule (normally every 30 minutes); new installations may need time to appear.
-
-**Maintained registration: plugin ID `36043`.** This is different from the original ODailyQuests registration (`14277`), whose older statistics must not be presented as usage of this maintained release. We link to the ID-specific dashboard instead of embedding a name-based signature that could accidentally display the original plugin's figures.
-
-bStats collects anonymous, aggregate usage information; ODailyQuests does not submit player identities or server addresses. Server owners can opt out with `enabled: false` in `plugins/bStats/config.yml`.
+<p align="center">
+  <sub>Live aggregate statistics from bStats. The maintained ODailyQuests plugin uses <a href="https://bstats.org/plugin/bukkit/ODailyQuests/36043">bStats ID 36043</a> (not the original project's ID 14277). The larger signature image is resolved by bStats using the plugin name; use the ID-specific counters and dashboard as authoritative if the name-based signature identifies the older registration. Server owners can opt out in <code>plugins/bStats/config.yml</code>.</sub>
+</p>
 
 > ❤️ **Project lineage:** Originally created by **Ordwen and contributors**. Current maintenance, modernization, compatibility work, integrations, and expansion are led by **wickidcow**. The project continues under the **GPL-3.0** license.
 
