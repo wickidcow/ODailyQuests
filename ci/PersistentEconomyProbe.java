@@ -26,7 +26,7 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * CI ONLY. A real, persisted EssentialsX account through VaultUnlocked.
+ * CI ONLY. A real persisted provider account through standard Vault.
  * Nothing in this class is shipped in the production ODailyQuests JAR.
  */
 public final class PersistentEconomyProbe extends JavaPlugin implements Listener {
@@ -40,8 +40,9 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
     public void onEnable() {
         phase = System.getProperty("odq.persistent.economy.phase", "");
         providerKind = System.getProperty("odq.persistent.economy.provider", "essentials");
-        require(providerKind.equals("essentials") || providerKind.equals("openeco"),
-                "Only official EssentialsX or OpenEco is allowed in this isolated probe");
+        require(providerKind.equals("essentials") || providerKind.equals("openeco")
+                        || providerKind.equals("xconomy"),
+                "Only official EssentialsX, OpenEco or XConomy is allowed in this isolated probe");
         require(Boolean.getBoolean("odq.persistent.economy.probe"),
                 "The persistent economy probe is disabled outside isolated CI");
         require("127.0.0.1".equals(Bukkit.getIp()) && !Bukkit.getOnlineMode(),
@@ -50,7 +51,11 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
                 "Economy fixture requires official Paper 1.21.11");
         require("initial".equals(phase) || "restart".equals(phase),
                 "Unknown disposable economy phase");
-        final String providerPlugin = providerKind.equals("openeco") ? "openeco" : "Essentials";
+        final String providerPlugin = switch (providerKind) {
+            case "openeco" -> "openeco";
+            case "xconomy" -> "XConomy";
+            default -> "Essentials";
+        };
         require(Bukkit.getPluginManager().isPluginEnabled(providerPlugin),
                 "Official " + providerPlugin + " economy provider is not enabled");
         require(Bukkit.getPluginManager().isPluginEnabled("Vault"),

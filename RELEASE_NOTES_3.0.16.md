@@ -184,14 +184,23 @@
   client and persisted-account test for 7.0 reroll debits, 12.5 MONEY
   deposits, provider switching, refused/uncertain transactions and
   full restart with default OpenEco SQLite storage. This is a pending
-  new-head CI test and does not imply all OpenEco storage backends
-  or versions are certified.
+  test was verified at `b10b02e` with real SQLite account persistence
+  through a clean restart. Other backends/versions remain untested.
 - Discover money providers from the current registered `Economy`
   service rather than only a plugin named `Vault`. Support providers
   bundling/providing the standard Vault API without a standalone
   Vault.jar; fail closed when no API exists. Add optional startup
   ordering for `openeco` and `xMoney`. No real xMoney binary is
   included in CI.
+- Add a fourth isolated real-provider acceptance case, **XConomy Paper
+  2.26.3** with VaultUnlocked 2.21.0 on Paper 1.21.11, using the
+  actual player and XConomy default `data.db` SQLite store. The
+  2024 upstream release asset ID/size are pinned and downloaded bytes
+  hashed in CI. The test must confirm its real Vault Economy service,
+  7.0 debit, 12.5 payout, late-provider selection, refusal/uncertain
+  transaction guards, explicit fixture-only reconciliation and full
+  restart. **New-head CI pending; no Minecraft 1.21.11 claim yet**.
+  XConomy is also added to optional startup ordering.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

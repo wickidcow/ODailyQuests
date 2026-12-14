@@ -4,6 +4,6 @@ main: com.ordwen.odailyquests.probe.PersistentEconomyProbe
 api-version: "1.21.11"
 # Probe starts after the plugin under test and the selected Vault host.
 # The real economy provider is selected by the fixture: exactly one of
-# EssentialsX or openeco. Neither can be a mandatory dependency here.
+# EssentialsX, OpenEco or XConomy. None may be mandatory here.
 depend: [ODailyQuests, Vault]
-softdepend: [Essentials, openeco]
+softdepend: [Essentials, openeco, XConomy]

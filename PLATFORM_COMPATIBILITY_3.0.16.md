@@ -186,7 +186,7 @@ persistent EssentialsX wallets, with all 12 runtime jobs passing.
 This establishes the generic Vault service contract under exceptions,
 not the implementation behavior of CMI, XConomy or TNE.
 
-## New real OpenEco provider validation — pending CI
+## Verified real OpenEco provider and new XConomy evaluation
 
 An additional isolated **Paper 1.21.11 + VaultUnlocked 2.21.0 +
 official stable OpenEco 1.7.0** runtime job now tests an independently
@@ -206,8 +206,25 @@ transactions are unavailable; other quests should still start normally.
 This also makes a built-in Vault API provider possible, but the
 separately distributed **xMoney** plugin is not certified by this test.
 
-The OpenEco job is **unverified until new-head CI passes**.
-Actual CMI, XConomy and TNE remain individual vendor acceptance items.
+**Verified at `b10b02e`** (3/3 workflows, 4/4 API compiles,
+13/13 runtime workflow jobs): official OpenEco 1.7.0 used its
+real SQLite-backed wallet via VaultUnlocked 2.21.0, passed the 7.0
+debit and 12.5 payout, late provider changes, fault injection and
+full restart restoring 105.5. Receipt:
+https://github.com/wickidcow/ODailyQuests/actions/runs/49204579124/artifacts/16713379751
+
+**Pending at the next head:** an additional isolated real-provider
+job for the official XConomy **Paper 2.26.3** asset. The release
+was published in June 2024; its published compatibility list does
+not explicitly certify Paper 1.21.11. CI pins GitHub release ID
+160749247 and asset ID 174203790, records the downloaded SHA-256,
+and runs the existing real-client VaultUnlocked 2.21.0
+charge/reward/refusal/provider-switch/restart test on XConomy's own
+default `plugins/XConomy/data.db` SQLite wallet. XConomy's public
+release does not include a published asset digest.
+
+This is **not yet a passing compatibility result**. Actual CMI,
+TheNewEconomy and standalone xMoney remain separate acceptance items.
 
 ## Remaining acceptance limits
 

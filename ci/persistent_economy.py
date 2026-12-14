@@ -22,9 +22,13 @@ if vault_variant not in ("unlocked", "classic"):
     raise ValueError("Vault variant must be unlocked or classic")
 vault_jar = "VaultUnlocked.jar" if vault_variant == "unlocked" else "Vault.jar"
 economy_kind = sys.argv[5] if len(sys.argv) > 5 else "essentials"
-if economy_kind not in ("essentials", "openeco"):
-    raise ValueError("Economy fixture must use verified essentials or openeco")
-economy_jar = "EssentialsX.jar" if economy_kind == "essentials" else "OpenEco.jar"
+if economy_kind not in ("essentials", "openeco", "xconomy"):
+    raise ValueError("Economy fixture must use essentials, openeco or xconomy")
+economy_jar = {
+    "essentials": "EssentialsX.jar",
+    "openeco": "OpenEco.jar",
+    "xconomy": "XConomy.jar",
+}[economy_kind]
 client_dir = pathlib.Path(__file__).resolve().parent / "connected-client"
 player_name = "ODQEcoProbe"
 output_logs = {}
@@ -82,7 +86,9 @@ require(len(list(plugins.glob("ODailyQuests-*.jar"))) == 1,
 require((plugins / economy_jar).is_file()
         and (plugins / vault_jar).is_file(),
         "Real " + economy_kind + " / " + vault_variant + " Vault dependencies are missing")
-require(sum(p.is_file() for p in (plugins / "EssentialsX.jar", plugins / "OpenEco.jar")) == 1,
+require(sum(p.is_file() for p in (plugins / "EssentialsX.jar",
+                                  plugins / "OpenEco.jar",
+                                  plugins / "XConomy.jar")) == 1,
         "Exactly one real economy plugin is allowed in the isolated fixture")
 require(sum(p.is_file() for p in (plugins / "VaultUnlocked.jar", plugins / "Vault.jar")) == 1,
         "Do not load classic Vault and VaultUnlocked together")
@@ -159,17 +165,26 @@ try:
                 require(userdata.is_file() and userdata.stat().st_size > 0,
                         "EssentialsX did not persist the real account to disk")
             else:
-                # OpenEco v1.7.0 uses the default SQLite economy.db. Accept
-                # only that plugin's folder; never inspect other wallet files.
-                candidates = [
-                    root / "plugins" / folder / "economy.db"
-                    for folder in ("openeco", "OpenEco")
-                ]
-                sqlite = [f for f in candidates if f.is_file()]
+                # OpenEco and XConomy are independent SQLite-backed real
+                # economy providers. Check THEIR default on-disk store, never
+                # a generic file that might belong to another installed plugin.
+                if economy_kind == "openeco":
+                    candidates = [
+                        root / "plugins" / folder / "economy.db"
+                        for folder in ("openeco", "OpenEco")
+                    ]
+                else:
+                    # From XConomy 2.26.3 default database.yml and DataBaseConnection:
+                    # SQLite.path = Default; the provider writes data.db.
+                    candidates = [
+                        root / "plugins" / folder / "data.db"
+                        for folder in ("XConomy", "xconomy")
+                    ]
+                sqlite = [path for path in candidates if path.is_file()]
                 require(len(sqlite) == 1 and sqlite[0].stat().st_size > 100,
-                        "OpenEco did not persist its default SQLite account database")
+                        economy_kind + " did not persist its default SQLite database")
                 require(sqlite[0].read_bytes()[:16] == b"SQLite format 3" + bytes([0]),
-                        "OpenEco persisted storage is not a valid SQLite database")
+                        economy_kind + " persisted storage is not a SQLite database")
             require((root / "plugins" / "ODailyQuests").is_dir(),
                     "ODailyQuests did not persist its own data directory")
         print("PASS: actual " + economy_kind + " Vault economy " + phase
@@ -212,9 +227,11 @@ require(all(digest(root / filename) == expected
     "status": "PASS",
     "source": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
     "server": "Paper 1.21.11 (official stable build)",
-    "economy": ("Official EssentialsX 2.22.0, persisted default userdata"
-                if economy_kind == "essentials"
-                else "Official OpenEco 1.7.0, persisted default SQLite database"),
+    "economy": {
+        "essentials": "Official EssentialsX 2.22.0, persisted default userdata",
+        "openeco": "Official OpenEco 1.7.0, persisted default SQLite database",
+        "xconomy": "Official XConomy Paper 2.26.3, persisted default SQLite data.db",
+    }[economy_kind],
     "vault": ("Official VaultUnlocked 2.21.0"
               if vault_variant == "unlocked" else "Official classic Vault 1.7.3"),
     "variant": vault_variant,

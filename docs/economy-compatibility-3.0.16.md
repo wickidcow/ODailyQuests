@@ -20,11 +20,17 @@ by Bukkit's services manager owns the balances and transaction results.
   build or its separate CMI Economy Injector. Restart after configuring.
   CMI is a paid, separately distributed plugin and was not run in this
   repository's CI; it still requires owner acceptance.
-- **Other providers:** XConomy, TheNewEconomy and any other money plugin
+- **Other providers:** TheNewEconomy, XConomy and other money plugins
   must register a compatible `Economy` service in Bukkit's
   services manager. Provider-specific storage, currencies, thread
   safety and version support are owned by that provider; there is
   no claim that all third-party binaries have been certified.
+- **XConomy 2.26.3 (experimental CI evaluation):** This official
+  Paper/Folia-targeted build uses the classic Vault service and stores
+  its default SQLite wallet in `plugins/XConomy/data.db`. It was
+  published in June 2024 and is **not yet proven compatible with Paper
+  1.21.11**. A pinned-asset, isolated VaultUnlocked-backed test has
+  been added and is awaiting CI before any recommendation to install.
 
 ## Vault-compatible providers without a separate Vault.jar
 
@@ -104,4 +110,5 @@ Provider docs:
 - [Classic Vault](https://github.com/MilkBowl/Vault/releases/tag/1.7.3)
 - [EssentialsX](https://github.com/EssentialsX/Essentials)
 - [OpenEco](https://github.com/Alexteens24/OpenEco/releases/tag/v1.7.0)
+- [Official XConomy Paper 2.26.3](https://github.com/YiC200333/XConomy/releases/tag/2.26.3)
 - [xMoney standalone Vault-compatible provider](https://plugins.xenastudios.co/xmoney/)
