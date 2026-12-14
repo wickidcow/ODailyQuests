@@ -115,13 +115,21 @@ claim test or a representative full server load benchmark.
 **Status: PENDING**. The first new-head run confirmed the official
 EssentialsX/VaultUnlocked download hashes but the disposable probe failed
 to compile because Paper 1.21.11's launcher does not expose Bukkit API
-classes to javac. This follow-up explicitly resolves the official
-1.21.11 API snapshot for **compile-time only**; fresh verification
-is required. The same first run's 12-player Folia load fixture timed
+classes to javac. This follow-up uses the official **Spigot 1.21.11 Bukkit-compatible
+API subset only for javac** after the standalone Paper API JAR caused
+missing transitive Kyori Adventure classes. The running test server
+remains official Paper 1.21.11. Fresh verification is required. The same first run's 12-player Folia load fixture timed
 out before all clients connected; its owner-region readiness barrier
 has been widened without changing production performance thresholds.
 Paper 26.2 API compile encountered external Maven Central HTTP 429;
 the compatibility workflow now reduces simultaneous Gradle requests.
+A subsequent Folia receipt showed all ten load regions passing and then a
+reconnecting fixture client killed by a slime before its native inventory
+click. The disposable flat world now disables hostile mobs so reconnect
+checks measure player scheduling rather than world combat. Leaf's public
+GitHub release lookup returned HTTP 403 from the shared runner IP and now
+uses the workflow's read-only GitHub token **only for api.github.com**.
+These fixture changes await their own CI verification.
 
 ## Remaining acceptance limits
 

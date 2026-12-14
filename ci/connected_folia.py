@@ -140,6 +140,9 @@ with socket.socket() as listener:
     f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\n"
     "white-list=true\nenforce-whitelist=true\nenforce-secure-profile=false\n"
     "max-players=20\nspawn-protection=0\nview-distance=2\nsimulation-distance=2\n"
+    # Native GUI reconnect tests must not be invalidated by a slime killing
+    # a fixture player on Folia's flat spawn. This is not production tuning.
+    "difficulty=peaceful\nspawn-monsters=false\nspawn-animals=false\n"
     "level-type=minecraft:flat\ngenerate-structures=false\n"
     "pause-when-empty-seconds=-1\nenable-rcon=false\nenable-query=false\n"
 )
