@@ -1,7 +1,6 @@
 package com.ordwen.odailyquests.externs.hooks.eco;
 
 import com.ordwen.odailyquests.tools.PluginLogger;
-import com.ordwen.odailyquests.tools.PluginUtils;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.RegisteredServiceProvider;
@@ -16,6 +15,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * plugin enables (particularly CMI injectors), be replaced by higher-priority
  * services, or unregister during a restart/reload. Resolve the live highest
  * priority registration for each *transaction*, not each quest-progress tick.
+ *
+ * A plugin declaring itself as Vault isn't required if another enabled
+ * plugin provides the exact same API service type.
  */
 public final class VaultHook {
     private static final AtomicReference<Economy> LAST_OBSERVED = new AtomicReference<>();
@@ -29,18 +31,24 @@ public final class VaultHook {
     }
 
     public static Economy getEconomy() {
-        // Check the bridge before touching Economy.class. A server without
-        // Vault must not attempt to load this optional API for MONEY rewards.
-        if (!PluginUtils.isPluginEnabled("Vault")
-                && !PluginUtils.isPluginEnabled("VaultUnlocked")) {
+        // A bridge is a *service contract*, not a plugin filename. Some
+        // providers (e.g. a Vault-compatible all-in-one economy) bundle the
+        // standard API and register the Economy service without installing a
+        // standalone Vault.jar. Resolve the actual service by its type.
+        //
+        // Economy is compileOnly. With no Vault API installed at all, the
+        // class literal may be unavailable; fail closed rather than requiring
+        // a hard dependency for non-money quests and server startup.
+        final RegisteredServiceProvider<Economy> registration;
+        try {
+            registration = Bukkit.getServicesManager().getRegistration(Economy.class);
+        } catch (NoClassDefFoundError missingOptionalVaultApi) {
             reportTransition(null, null);
             return null;
         }
 
-        final RegisteredServiceProvider<Economy> registration =
-                Bukkit.getServicesManager().getRegistration(Economy.class);
         // A still-registered provider belonging to a disabled plugin must
-        // never receive new charges or payouts.
+        // never receive new charges, refunds or payouts.
         final Economy provider = registration == null || registration.getPlugin() == null
                 || !registration.getPlugin().isEnabled() ? null : registration.getProvider();
         reportTransition(provider, registration);

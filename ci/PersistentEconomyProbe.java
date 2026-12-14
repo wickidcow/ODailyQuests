@@ -33,11 +33,15 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
     private static final String USER = "ODQEcoProbe";
     private static final double EPSILON = 0.001D;
     private String phase;
+    private String providerKind;
     private boolean verified;
 
     @Override
     public void onEnable() {
         phase = System.getProperty("odq.persistent.economy.phase", "");
+        providerKind = System.getProperty("odq.persistent.economy.provider", "essentials");
+        require(providerKind.equals("essentials") || providerKind.equals("openeco"),
+                "Only official EssentialsX or OpenEco is allowed in this isolated probe");
         require(Boolean.getBoolean("odq.persistent.economy.probe"),
                 "The persistent economy probe is disabled outside isolated CI");
         require("127.0.0.1".equals(Bukkit.getIp()) && !Bukkit.getOnlineMode(),
@@ -46,14 +50,16 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
                 "Economy fixture requires official Paper 1.21.11");
         require("initial".equals(phase) || "restart".equals(phase),
                 "Unknown disposable economy phase");
-        require(Bukkit.getPluginManager().isPluginEnabled("Essentials"),
-                "Official EssentialsX provider is not enabled");
+        final String providerPlugin = providerKind.equals("openeco") ? "openeco" : "Essentials";
+        require(Bukkit.getPluginManager().isPluginEnabled(providerPlugin),
+                "Official " + providerPlugin + " economy provider is not enabled");
         require(Bukkit.getPluginManager().isPluginEnabled("Vault"),
                 "Official VaultUnlocked provider is not enabled");
         require(Bukkit.getPluginManager().isPluginEnabled("ODailyQuests"),
                 "ODailyQuests candidate is not enabled");
         Bukkit.getPluginManager().registerEvents(this, this);
-        getLogger().info("ODQ_ECON_BOOT " + phase + " isolation=loopback actualProvider=EssentialsX");
+        getLogger().info("ODQ_ECON_BOOT " + phase
+                + " isolation=loopback actualProvider=" + providerKind);
     }
 
     @EventHandler
@@ -93,8 +99,8 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
         require(registration != null, "Vault has no real Economy service");
         final Economy economy = registration.getProvider();
         require(economy != null && economy.getName() != null
-                        && economy.getName().toLowerCase(Locale.ROOT).contains("essentials"),
-                "Vault provider is not EssentialsX: "
+                        && economy.getName().toLowerCase(Locale.ROOT).contains(providerKind),
+                "Vault provider is not the selected " + providerKind + " economy: "
                         + (economy == null ? "missing" : economy.getName()));
         require(VaultHook.getEconomy() != null,
                 "ODailyQuests did not discover the actual EssentialsX Vault provider");
@@ -112,10 +118,10 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
 
             final double starting = economy.getBalance(player);
             require(Double.isFinite(starting) && starting >= 0.0D,
-                    "Invalid initial EssentialsX account balance");
+                    "Invalid initial provider account balance");
             if (starting > EPSILON) {
                 requireSuccess(economy.withdrawPlayer(player, starting),
-                        "Reset disposable EssentialsX account to zero");
+                        "Reset disposable real provider account to zero");
             }
             requireAmount(economy, player, 0.0D, "initial zero balance");
             require(RerollCostService.tryCharge(player) == null,
@@ -123,7 +129,7 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
             requireAmount(economy, player, 0.0D, "rejected insufficient-funds reroll");
 
             requireSuccess(economy.depositPlayer(player, 100.0D),
-                    "Fund temporary EssentialsX account");
+                    "Fund temporary real provider account");
             requireAmount(economy, player, 100.0D, "initial funding");
             final RerollCostService.Payment charged = RerollCostService.tryCharge(player);
             require(charged != null && charged.charged()
@@ -135,7 +141,7 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
             final Progression progress = new Progression(1, 12.5D, 1, false);
             require(RewardManager.settleQuestMoneyReward(player, questReward, progress)
                             == RewardManager.MoneySettlement.SUCCESS,
-                    "ODailyQuests MONEY reward was not confirmed by EssentialsX");
+                    "ODailyQuests MONEY reward was not confirmed by " + providerKind);
             requireAmount(economy, player, 105.5D, "quest money reward");
             verifyLateProviderSwitchAndRefund(player, economy);
             verifyAmbiguousMoneyOutcomes(player, economy);
@@ -144,7 +150,7 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
         } else {
             // A *fresh process* must retrieve 105.5 from the persisted real account,
             // never from an in-memory Economy service installed by this probe.
-            require(economy.hasAccount(player), "EssentialsX account was not persisted");
+            require(economy.hasAccount(player), "Real provider account was not persisted");
             requireAmount(economy, player, 105.5D, "clean-restart persisted balance");
             getLogger().info("ODQ_ECON_PASS restart realProvider=true persisted=105.5");
         }
@@ -158,7 +164,7 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
      *
      * A refund must NOT credit another economy when the original service
      * is no longer the active provider. Test-only reconciliation restores
-     * the real persisted EssentialsX balance after verifying this safeguard.
+     * the real persisted wallet after verifying this safeguard.
      */
     private void verifyLateProviderSwitchAndRefund(Player player, Economy original) {
         final Economy late = (Economy) Proxy.newProxyInstance(
@@ -222,8 +228,8 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
      * failure. Neither a reroll charge nor a quest reward may be replayed
      * automatically; the operator must reconcile the actual account ledger.
      *
-     * Run the test against the real persisted EssentialsX account for BOTH
-     * official Vault variants. Fault injection is a disposable, highest-priority
+     * Run the test against a real persisted economy account in each selected
+     * provider/bridge variant. Fault injection is a disposable, highest-priority
      * Vault Economy service; it never enters the distributable plugin.
      */
     private void verifyAmbiguousMoneyOutcomes(Player player, Economy real) {

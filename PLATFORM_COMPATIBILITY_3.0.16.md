@@ -180,9 +180,34 @@ provider before its clean restart. A separate mode returns explicit
 payment refusal without changing the balance, demonstrating that
 a definite refusal remains retryable.
 
-**Pending CI at the new head.** This test is evidence for the generic
-Vault service contract under exceptions, not a guarantee about
-specific CMI, XConomy or TNE implementation behavior.
+**Verified at `439c1e3`:** both classic Vault 1.7.3 and VaultUnlocked
+2.21.0 exercised post-commit exceptions, definite refusals and
+persistent EssentialsX wallets, with all 12 runtime jobs passing.
+This establishes the generic Vault service contract under exceptions,
+not the implementation behavior of CMI, XConomy or TNE.
+
+## New real OpenEco provider validation — pending CI
+
+An additional isolated **Paper 1.21.11 + VaultUnlocked 2.21.0 +
+official stable OpenEco 1.7.0** runtime job now tests an independently
+implemented Vault money system, not merely EssentialsX. Download is
+verified against the published SHA-256
+`90c126d8a9258d63a25b930aa87506cc1b872d98efe6f697e11a304760d2b19a`.
+The fixture uses OpenEco's default local SQLite backend and the real
+joined client: insufficient funds, a 7.0 MONEY debit, a 12.5 reward,
+service-priority changes, ambiguous post-commit provider exceptions,
+explicit refusals, operator-only reconciliation, and a clean server
+restart that must load the original 105.5 from persisted SQLite.
+
+Vault discovery no longer requires an enabled plugin literally named
+`Vault`: the highest-priority registered standard Economy service
+is authoritative. No standalone bridge/API installed means MONEY
+transactions are unavailable; other quests should still start normally.
+This also makes a built-in Vault API provider possible, but the
+separately distributed **xMoney** plugin is not certified by this test.
+
+The OpenEco job is **unverified until new-head CI passes**.
+Actual CMI, XConomy and TNE remain individual vendor acceptance items.
 
 ## Remaining acceptance limits
 

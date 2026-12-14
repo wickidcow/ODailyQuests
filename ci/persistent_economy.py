@@ -1,7 +1,7 @@
-"""Isolated Paper 1.21.11 + VaultUnlocked + actual persisted EssentialsX economy.
+"""Isolated Paper 1.21.11 + classic/modern Vault + actual persisted economy.
 
 Tests real Vault MONEY reroll charges, insufficient funds, quest payouts, and
-a clean server restart. Uses only fresh loopback-only offline test players.
+a clean server restart against EssentialsX or OpenEco. Uses only fresh loopback-only players.
 Never touches any production data, persistent runner directory, or credentials.
 """
 import hashlib
@@ -21,6 +21,10 @@ vault_variant = sys.argv[4] if len(sys.argv) > 4 else "unlocked"
 if vault_variant not in ("unlocked", "classic"):
     raise ValueError("Vault variant must be unlocked or classic")
 vault_jar = "VaultUnlocked.jar" if vault_variant == "unlocked" else "Vault.jar"
+economy_kind = sys.argv[5] if len(sys.argv) > 5 else "essentials"
+if economy_kind not in ("essentials", "openeco"):
+    raise ValueError("Economy fixture must use verified essentials or openeco")
+economy_jar = "EssentialsX.jar" if economy_kind == "essentials" else "OpenEco.jar"
 client_dir = pathlib.Path(__file__).resolve().parent / "connected-client"
 player_name = "ODQEcoProbe"
 output_logs = {}
@@ -75,9 +79,11 @@ for jar in (source / "plugins").glob("*.jar"):
     shutil.copyfile(jar, plugins / jar.name)
 require(len(list(plugins.glob("ODailyQuests-*.jar"))) == 1,
         "Expected exactly one 3.0.16 candidate")
-require((plugins / "EssentialsX.jar").is_file()
+require((plugins / economy_jar).is_file()
         and (plugins / vault_jar).is_file(),
-        "Real EssentialsX / " + vault_variant + " Vault dependencies are missing")
+        "Real " + economy_kind + " / " + vault_variant + " Vault dependencies are missing")
+require(sum(p.is_file() for p in (plugins / "EssentialsX.jar", plugins / "OpenEco.jar")) == 1,
+        "Exactly one real economy plugin is allowed in the isolated fixture")
 require(sum(p.is_file() for p in (plugins / "VaultUnlocked.jar", plugins / "Vault.jar")) == 1,
         "Do not load classic Vault and VaultUnlocked together")
 shutil.copyfile(probe, plugins / "ODQPersistentEconomyProbe.jar")
@@ -118,6 +124,7 @@ try:
                 server = subprocess.Popen(
                     ["java", "-Dodq.persistent.economy.probe=true",
                      "-Dodq.persistent.economy.phase=" + phase,
+                     "-Dodq.persistent.economy.provider=" + economy_kind,
                      "-Xms512M", "-Xmx2G", "-jar", "paper.jar", "--nogui"],
                     cwd=root, stdin=subprocess.PIPE, stdout=server_log,
                     stderr=subprocess.STDOUT)
@@ -147,12 +154,25 @@ try:
                 stop_process(client)
                 stop_process(server)
         if phase == "initial":
-            userdata = root / "plugins" / "Essentials" / "userdata" / (player_id + ".yml")
-            require(userdata.is_file() and userdata.stat().st_size > 0,
-                    "EssentialsX did not persist its real account to disk")
+            if economy_kind == "essentials":
+                userdata = root / "plugins" / "Essentials" / "userdata" / (player_id + ".yml")
+                require(userdata.is_file() and userdata.stat().st_size > 0,
+                        "EssentialsX did not persist the real account to disk")
+            else:
+                # OpenEco v1.7.0 uses the default SQLite economy.db. Accept
+                # only that plugin's folder; never inspect other wallet files.
+                candidates = [
+                    root / "plugins" / folder / "economy.db"
+                    for folder in ("openeco", "OpenEco")
+                ]
+                sqlite = [f for f in candidates if f.is_file()]
+                require(len(sqlite) == 1 and sqlite[0].stat().st_size > 100,
+                        "OpenEco did not persist its default SQLite account database")
+                require(sqlite[0].read_bytes()[:16] == b"SQLite format 3" + bytes([0]),
+                        "OpenEco persisted storage is not a valid SQLite database")
             require((root / "plugins" / "ODailyQuests").is_dir(),
                     "ODailyQuests did not persist its own data directory")
-        print("PASS: actual EssentialsX Vault economy " + phase
+        print("PASS: actual " + economy_kind + " Vault economy " + phase
               + " and clean restart lifecycle", flush=True)
 finally:
     for p in processes:
@@ -192,14 +212,16 @@ require(all(digest(root / filename) == expected
     "status": "PASS",
     "source": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
     "server": "Paper 1.21.11 (official stable build)",
-    "economy": "Official EssentialsX 2.22.0, persisted default userdata",
+    "economy": ("Official EssentialsX 2.22.0, persisted default userdata"
+                if economy_kind == "essentials"
+                else "Official OpenEco 1.7.0, persisted default SQLite database"),
     "vault": ("Official VaultUnlocked 2.21.0"
               if vault_variant == "unlocked" else "Official classic Vault 1.7.3"),
     "variant": vault_variant,
     "wire": "real 1.21.11 offline/whitelisted loopback client",
     "phases": ["initial", "restart"],
     "checks": [
-        "ODailyQuests uses actual EssentialsX Vault Economy service",
+        "ODailyQuests uses actual " + economy_kind + " Vault Economy service",
         "insufficient-funds paid reroll does not debit balance",
         "ODailyQuests paid MONEY reroll debits 7.0",
         "ODailyQuests MONEY quest payout deposits 12.5",
@@ -210,7 +232,7 @@ require(all(digest(root / filename) == expected
         "provider commits reroll withdrawal then throws: UNCONFIRMED, exactly one charge, manual reconciliation",
         "provider commits MONEY reward then throws: UNCONFIRMED, exactly one deposit, manual reconciliation",
         "definite provider refusal for debit and deposit leaves real balance unchanged",
-        "all fault injection runs on a disposable Vault service with a real EssentialsX backing account",
+        "all fault injection runs on a disposable Vault service backed by a real " + economy_kind + " account",
         "clean shutdown writes third-party economy account to disk",
         "restarted server reads same persisted balance of 105.5",
     ],
@@ -221,5 +243,5 @@ require(all(digest(root / filename) == expected
     },
     "limitations": "Tests real provider API settlement and durable account storage, not full native GET quest GUI or production full-stack TPS.",
 }, indent=2) + "\n", encoding="utf-8")
-print("PASS: EssentialsX real-provider persistence across restart with "
+print("PASS: " + economy_kind + " real-provider persistence across restart with "
       + vault_variant + " Vault", flush=True)

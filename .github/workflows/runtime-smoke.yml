@@ -397,13 +397,19 @@ jobs:
 
   persistent-economy-smoke:
     needs: build
-    name: Paper 1.21.11 / EssentialsX + ${{ matrix.vault }} Vault economy
+    name: Paper 1.21.11 / ${{ matrix.provider }} + ${{ matrix.vault }} Vault economy
     runs-on: ubuntu-latest
     timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
-        vault: [unlocked, classic]
+        include:
+          - provider: essentials
+            vault: unlocked
+          - provider: essentials
+            vault: classic
+          - provider: openeco
+            vault: unlocked
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-java@v5
@@ -420,10 +426,11 @@ jobs:
         with:
           name: smoke-plugin
           path: smoke-plugin
-      - name: Download and verify official Paper, selected Vault, EssentialsX
+      - name: Download and verify official Paper, selected Vault and real provider
         shell: bash
         env:
           VAULT_VARIANT: ${{ matrix.vault }}
+          ECONOMY_PROVIDER: ${{ matrix.provider }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -439,13 +446,26 @@ jobs:
             -o economy-source/paper.jar
           printf '%s  %s\n' "$PAPER_SHA" economy-source/paper.jar | sha256sum --check
 
-          # Official EssentialsX 2.22.0 release (supported on Paper 1.21.11).
-          # Pinned to its GitHub release asset digest, never a mutable 'latest'.
-          curl --fail --location --retry 3 -H "User-Agent: $UA" \
-            'https://github.com/EssentialsX/Essentials/releases/download/2.22.0/EssentialsX-2.22.0.jar' \
-            -o economy-source/plugins/EssentialsX.jar
-          echo 'bda4685105977fca2e209820a9f0ad24275bd103390a03236f38e59bfdac58e6  economy-source/plugins/EssentialsX.jar' \
-            | sha256sum --check
+          # Use one real economy at a time, never two competing wallets.
+          case "$ECONOMY_PROVIDER" in
+            essentials)
+              # Official stable EssentialsX 2.22.0 release.
+              curl --fail --location --retry 3 -H "User-Agent: $UA" \
+                'https://github.com/EssentialsX/Essentials/releases/download/2.22.0/EssentialsX-2.22.0.jar' \
+                -o economy-source/plugins/EssentialsX.jar
+              echo 'bda4685105977fca2e209820a9f0ad24275bd103390a03236f38e59bfdac58e6  economy-source/plugins/EssentialsX.jar' \
+                | sha256sum --check
+              ;;
+            openeco)
+              # Official stable OpenEco 1.7.0 JAR; do not use a dev snapshot.
+              curl --fail --location --retry 3 -H "User-Agent: $UA" \
+                'https://github.com/Alexteens24/OpenEco/releases/download/v1.7.0/OpenEco-1.7.0.jar' \
+                -o economy-source/plugins/OpenEco.jar
+              echo '90c126d8a9258d63a25b930aa87506cc1b872d98efe6f697e11a304760d2b19a  economy-source/plugins/OpenEco.jar' \
+                | sha256sum --check
+              ;;
+            *) echo "Unsupported provider: $ECONOMY_PROVIDER" >&2; exit 1 ;;
+          esac
 
           # Both variants register the legacy Vault Economy interface.
           # Never place both plugin JARs in the same test server.
@@ -537,12 +557,12 @@ jobs:
           jar --create --file persistent-economy-probe.jar \
             -C persistent-economy-probe-classes .
       - name: Real provider money debit, late CMI-style service, payout and restart
-        run: python3 ci/persistent_economy.py economy-source persistent-economy persistent-economy-probe.jar "${{ matrix.vault }}"
+        run: python3 ci/persistent_economy.py economy-source persistent-economy persistent-economy-probe.jar "${{ matrix.vault }}" "${{ matrix.provider }}"
       - name: Upload real-economy receipts and logs (no accounts or third-party binaries)
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: persistent-economy-${{ matrix.vault }}-paper-1.21.11
+          name: persistent-economy-${{ matrix.provider }}-${{ matrix.vault }}-paper-1.21.11
           path: |
             economy-source/input-sha256.txt
             economy-source/bukkit-api-compile-only-sha256.txt

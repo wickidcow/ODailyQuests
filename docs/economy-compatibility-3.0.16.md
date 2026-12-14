@@ -26,6 +26,17 @@ by Bukkit's services manager owns the balances and transaction results.
   safety and version support are owned by that provider; there is
   no claim that all third-party binaries have been certified.
 
+## Vault-compatible providers without a separate Vault.jar
+
+Some economy plugins include the standard Vault API themselves (for
+example xMoney). ODailyQuests now checks whether a compatible Vault
+`Economy` service is **actually registered**; it does not require
+a plugin literally named `Vault`. No standard API/provider available
+means MONEY transactions fail closed rather than assuming an account.
+Do not install a duplicate separate Vault bridge alongside a plugin
+that already provides Vault. A built-in API provider still requires
+compatible classloading and its own version-specific acceptance tests.
+
 ## When an economy comes online or switches
 
 ODailyQuests now queries the **current registered Vault service** for
@@ -57,10 +68,16 @@ refund must **not** transfer money into the different active provider.
 The fixture explicitly reconciles the debit and verifies the final
 balance survives a full server restart.
 
-The previous `674ef3a` commit passed both real Vault variants and
-the CMI-style service-switching checks. New fault-injection cases for
-a provider that **mutates the real wallet and then throws**, as well as
-definite non-mutating refusals, await their new-head CI.
+Both official Vault variants with real EssentialsX wallets passed
+provider-switching at `674ef3a` and post-commit exception plus
+explicit refusal tests at `439c1e3`.
+
+A new, **not-yet-verified** job adds official stable OpenEco 1.7.0
+under VaultUnlocked on Paper 1.21.11. The test uses OpenEco's
+real SQLite wallet through a client connection, checks transaction
+and refund safety, and verifies that 105.5 remains after a full
+restart. OpenEco's other databases and released versions are not
+covered by this one fixture.
 
 These are not real CMI, XConomy or TNE provider tests and do not cover
 every economy plugin or VaultUnlocked multi-currency mode.
@@ -69,8 +86,9 @@ every economy plugin or VaultUnlocked multi-currency mode.
 
 1. Back up the **entire** `plugins/ODailyQuests/` folder and the
    economy provider's own player/account files or database.
-2. Install exactly one Vault bridge, the chosen economy plugin and
-   ODailyQuests 3.0.16 on a disposable copy. Start the server and inspect
+2. Install a single Vault bridge and the chosen economy plugin (or just
+   a compatible self-providing Vault economy), plus ODailyQuests 3.0.16
+   on a disposable copy. Start the server and inspect
    the provider registered by Vault. Do not test with production funds.
 3. Test insufficient funds, one paid reroll, one MONEY quest reward,
    logout/rejoin and a clean full restart. Reconcile the account balance
@@ -85,3 +103,5 @@ Provider docs:
 - [VaultUnlocked](https://modrinth.com/plugin/vaultunlocked)
 - [Classic Vault](https://github.com/MilkBowl/Vault/releases/tag/1.7.3)
 - [EssentialsX](https://github.com/EssentialsX/Essentials)
+- [OpenEco](https://github.com/Alexteens24/OpenEco/releases/tag/v1.7.0)
+- [xMoney standalone Vault-compatible provider](https://plugins.xenastudios.co/xmoney/)

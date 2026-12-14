@@ -178,7 +178,20 @@
   preserve exactly one monetary mutation until explicit fixture-only
   reconciliation. Also test definite, non-mutating failures and verify
   that the final balance is restored and persisted after restart.
-  New-head CI is pending.
+  Verified in the `439c1e3` build, 4/4 API compiles and 12/12 runtime jobs.
+- Add a third real economy acceptance case, **OpenEco 1.7.0** with
+  **VaultUnlocked 2.21.0** on isolated Paper 1.21.11. Reuse the actual
+  client and persisted-account test for 7.0 reroll debits, 12.5 MONEY
+  deposits, provider switching, refused/uncertain transactions and
+  full restart with default OpenEco SQLite storage. This is a pending
+  new-head CI test and does not imply all OpenEco storage backends
+  or versions are certified.
+- Discover money providers from the current registered `Economy`
+  service rather than only a plugin named `Vault`. Support providers
+  bundling/providing the standard Vault API without a standalone
+  Vault.jar; fail closed when no API exists. Add optional startup
+  ordering for `openeco` and `xMoney`. No real xMoney binary is
+  included in CI.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are
