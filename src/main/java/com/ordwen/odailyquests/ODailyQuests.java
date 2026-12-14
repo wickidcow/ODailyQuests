@@ -101,10 +101,11 @@ public final class ODailyQuests extends JavaPlugin {
         ODailyQuestsAPI.disableRegistration();
         morePaperLib = new MorePaperLib(this);
 
-        /* Load Metrics */
-        // https://bstats.org/plugin/bukkit/ODailyQuests/14277
-        int pluginId = 14277;
-        new Metrics(this, pluginId);
+        /* bStats metrics for the maintained ODailyQuests project.
+         * Keep the existing opt-out-aware Metrics class and use only
+         * this registration. The original project's ID was 14277.
+         */
+        new Metrics(this, 36043);
 
 
         /* Load files */

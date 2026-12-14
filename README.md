@@ -10,8 +10,17 @@ The project was **originally created by Ordwen and the original ODailyQuests con
 [![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11%2B-62b47a)](https://github.com/wickidcow/ODailyQuests/releases)
 [![Java](https://img.shields.io/badge/Java-21%20bytecode-orange?logo=openjdk)](https://github.com/wickidcow/ODailyQuests)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
+[![bStats](https://img.shields.io/badge/bStats-Server%20Statistics-2979FF)](https://bstats.org/plugin/bukkit/ODailyQuests/36043)
 
 ### 📥 [Download the latest ODailyQuests release](https://github.com/wickidcow/ODailyQuests/releases/latest)
+
+### 📊 bStats
+
+[**View ODailyQuests server statistics on bStats**](https://bstats.org/plugin/bukkit/ODailyQuests/36043) (plugin ID **36043**).
+
+The maintained build reports anonymous, aggregate plugin usage statistics through bStats, such as server and Minecraft version distribution. It doesn't report player identities or server addresses. Server owners can opt out by setting `enabled: false` in `plugins/bStats/config.yml`.
+
+The original project's bStats ID (14277) tracks historical usage separately; statistics for this maintained registration begin when updated servers report data.
 
 > ❤️ **Project lineage:** Originally created by **Ordwen and contributors**. Current maintenance, modernization, compatibility work, integrations, and expansion are led by **wickidcow**. The project continues under the **GPL-3.0** license.
 
