@@ -1,9 +1,16 @@
-# ODailyQuests 3.0.16 — platform verification and remaining release gates
+# ODailyQuests 3.0.16 — published verification and post-release acceptance
 
 Minimum server version: Minecraft **1.21.11**. Plugin output targets
 Java **21** bytecode; Minecraft 26.x server runtimes use Java **25**.
 
-## Last fully verified candidate: `24e3124` — December 14, 2026
+## Published v3.0.16: `273e9a8` — December 14, 2026
+
+The final release commit has passed build, Minecraft API compatibility and isolated runtime smoke:
+- Build: https://github.com/wickidcow/ODailyQuests/actions/runs/49214033355
+- API compatibility: https://github.com/wickidcow/ODailyQuests/actions/runs/49214033415
+- Isolated runtime: https://github.com/wickidcow/ODailyQuests/actions/runs/49214033356
+
+The full detailed matrix below was originally verified at candidate `24e3124` and is retained as a historical receipt. The subsequently published release passed its post-merge workflows. Vendor-specific Folia/Leaf 26.4 and licensed economy backend testing remain outside the certified set.
 
 | Platform | Actual runtime | Verification | Result |
 | --- | --- | --- | --- |
@@ -66,7 +73,7 @@ functional, reconnect, and restart verification. This is not a
 production capacity certification. Every environment is fresh, loopback-only, offline/whitelisted,
 with CI-only probe classes not packaged inside the production plugin JAR.
 
-## Follow-up reroll-menu change awaiting its own CI
+## Verified stale reroll-menu protection
 
 A reroll GUI now retains the identity and slot order of the quests visible
 when it opened. If a daily reset, reload, chain replacement, or previous
@@ -235,7 +242,7 @@ economy configurations.
 
 ## Remaining acceptance limits
 
-Published v3.0.15 does not bundle Connector/J, while 3.0.16
+Historical v3.0.15 did not bundle Connector/J, while the published v3.0.16
 does. Real v3.0.15 → 3.0.16 YAML and SQLite upgrades passed.
 **Historical MySQL upgrade: VERIFIED at `9a7e2e7`.** A disposable
 Java agent supplied an external JDBC driver ONLY to the unmodified
