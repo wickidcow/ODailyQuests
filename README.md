@@ -14,13 +14,17 @@ Maintained ODailyQuests releases target **Minecraft 1.21.11+**, compile against 
 
 ### 📥 [Download the latest ODailyQuests release](https://github.com/wickidcow/ODailyQuests/releases/latest)
 
-### 📊 bStats
+### 📊 Live bStats statistics
 
-[**View ODailyQuests server statistics on bStats**](https://bstats.org/plugin/bukkit/ODailyQuests/36043) (plugin ID **36043**).
+**[View the live ODailyQuests statistics dashboard →](https://bstats.org/plugin/bukkit/ODailyQuests/36043)**
 
-The maintained build reports anonymous, aggregate plugin usage statistics through bStats, such as server and Minecraft version distribution. It doesn't report player identities or server addresses. Server owners can opt out by setting `enabled: false` in `plugins/bStats/config.yml`.
+[![bStats — maintained ODailyQuests statistics](https://img.shields.io/badge/bStats-View%20Live%20Statistics-2979FF?logo=chartdotjs&logoColor=white)](https://bstats.org/plugin/bukkit/ODailyQuests/36043)
 
-The original project's bStats ID (14277) tracks historical usage separately; statistics for this maintained registration begin when updated servers report data.
+The public dashboard shows aggregate **servers**, **players online**, **Minecraft versions**, **plugin versions**, and other available charts. Data updates on bStats' publication schedule (normally every 30 minutes); new installations may need time to appear.
+
+**Maintained registration: plugin ID `36043`.** This is different from the original ODailyQuests registration (`14277`), whose older statistics must not be presented as usage of this maintained release. We link to the ID-specific dashboard instead of embedding a name-based signature that could accidentally display the original plugin's figures.
+
+bStats collects anonymous, aggregate usage information; ODailyQuests does not submit player identities or server addresses. Server owners can opt out with `enabled: false` in `plugins/bStats/config.yml`.
 
 > ❤️ **Project lineage:** Originally created by **Ordwen and contributors**. Current maintenance, modernization, compatibility work, integrations, and expansion are led by **wickidcow**. The project continues under the **GPL-3.0** license.
 
