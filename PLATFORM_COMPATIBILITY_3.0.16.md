@@ -213,25 +213,32 @@ debit and 12.5 payout, late provider changes, fault injection and
 full restart restoring 105.5. Receipt:
 https://github.com/wickidcow/ODailyQuests/actions/runs/49204579124/artifacts/16713379751
 
-**Pending at the next head:** an additional isolated real-provider
-job for the official XConomy **Paper 2.26.3** asset. The release
-was published in June 2024; its published compatibility list does
-not explicitly certify Paper 1.21.11. CI pins GitHub release ID
-160749247 and asset ID 174203790, records the downloaded SHA-256,
-and runs the existing real-client VaultUnlocked 2.21.0
-charge/reward/refusal/provider-switch/restart test on XConomy's own
-default `plugins/XConomy/playerdata/data.db` SQLite wallet. XConomy's public
-release does not include a published asset digest.
+**Verified at commit 63e6c16**: XConomy Paper 2.26.3 passed the
+actual Paper 1.21.11 real-client VaultUnlocked 2.21.0 money test,
+including 7.0 withdrawal, 12.5 reward, refusals, post-commit
+exceptions, and clean restart recovering exactly 105.5 from its
+default `plugins/XConomy/playerdata/data.db` SQLite store.
+CI pinned upstream release 160749247/asset 174203790 and recorded
+SHA-256 `bba7f8923142042efa595861991b1d54676e26d216a788b83095611d12d202b3`.
+Evidence: https://github.com/wickidcow/ODailyQuests/actions/runs/49206632475/artifacts/16714622471
 
-This is **not yet a passing compatibility result**. Actual CMI,
-TheNewEconomy and standalone xMoney remain separate acceptance items.
+Actual CMI, TheNewEconomy and standalone xMoney remain separate
+provider acceptance items.
 
 ## Remaining acceptance limits
 
-The published v3.0.15 plugin descriptor does not supply MySQL Connector/J;
-3.0.16 adds it. Real v3.0.15→3.0.16 **YAML and SQLite** upgrades passed,
-but an unmodified old-version **MySQL** upgrade has not been demonstrated.
-The 3.0.16-only MySQL persistence tests are not equivalent to that migration.
+Published v3.0.15 does not bundle Connector/J, while 3.0.16
+does. Real v3.0.15 → 3.0.16 YAML and SQLite upgrades passed.
+**Historical MySQL upgrade: new CI pending.** A disposable
+Java agent supplies an external JDBC driver ONLY to the unmodified
+published 3.0.15 JAR, allowing it to create authentic records in
+MySQL 8.4. The test then makes and hashes a complete SQL backup,
+stops the server, switches only the plugin JAR and restarts 3.0.16
+WITHOUT the agent. The new plugin must load the old record values,
+preserve category totals, rerolls and rewards, and restart cleanly.
+This validates actual historical data, not hand-written rows. A
+real server backup is still mandatory. See
+`docs/mysql-3.0.15-to-3.0.16.md` for server-owner precautions.
 
 Direct Folia/Leaf **26.4** runtime verification still requires those
 vendors' actual builds. High-player-load tests on a representative

@@ -183,7 +183,7 @@
   **VaultUnlocked 2.21.0** on isolated Paper 1.21.11. Reuse the actual
   client and persisted-account test for 7.0 reroll debits, 12.5 MONEY
   deposits, provider switching, refused/uncertain transactions and
-  full restart with default OpenEco SQLite storage. This is a pending
+  full restart with default OpenEco SQLite storage. The provider
   test was verified at `b10b02e` with real SQLite account persistence
   through a clean restart. Other backends/versions remain untested.
 - Discover money providers from the current registered `Economy`
@@ -199,8 +199,19 @@
   hashed in CI. The test must confirm its real Vault Economy service,
   7.0 debit, 12.5 payout, late-provider selection, refusal/uncertain
   transaction guards, explicit fixture-only reconciliation and full
-  restart. **New-head CI pending; no Minecraft 1.21.11 claim yet**.
-  XConomy is also added to optional startup ordering.
+  restart. **Verified at `63e6c16` on actual Paper 1.21.11**
+  with 105.5 restored from its playerdata SQLite store. XConomy
+  is also included in optional startup ordering.
+- Add a **genuine published v3.0.15 MySQL upgrade** regression.
+  The published 3.0.15 JAR remains byte-for-byte unchanged;
+  a CI-only Java agent supplies its missing Connector/J driver
+  externally on disposable MySQL 8.4. After a real connected
+  player's legacy data is saved and the SQL backup hashed,
+  replace ONLY the JAR with 3.0.16 and restart WITHOUT the
+  external driver agent. Preserve old UUID, ordered quest
+  progression, achieved totals, rerolls, categories and rewards.
+  Test results are **pending**. The SQL snapshot remains inside
+  CI and is never included in release artifacts.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

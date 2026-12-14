@@ -49,7 +49,9 @@ jobs:
     needs: build
     name: Paper ${{ matrix.paper }} / crates ${{ matrix.crates }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The Paper 26.3 / crates 7.3 fixture performs three full historical
+    # 3.0.15-to-3.0.16 upgrades. Allow a bounded extra MySQL restart.
+    timeout-minutes: ${{ matrix.paper == '26.3' && matrix.crates == '7.3.0' && 28 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -188,6 +190,70 @@ jobs:
       - name: Upgrade actual 3.0.15 saved SQLite data to 3.0.16 on Paper 26.3
         if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
         run: python3 ci/upgrade_smoke.py smoke-server connected-crates upgrade-release/ODailyQuests3.0.15.jar upgrade-probe.jar upgraded-sqlite SQLite
+      - name: Attach external MySQL Connector/J to published 3.0.15 JAR (CI only)
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The published 3.0.15 JAR has MySQL support but no Connector/J
+          # plugin.yml library. Keep that old JAR byte-for-byte UNCHANGED.
+          # Download a driver explicitly and inject it via this disposable
+          # Java agent ONLY while running the old 3.0.15 process.
+          BASE='https://repo.maven.apache.org/maven2/com/mysql/mysql-connector-j/26.10.0'
+          URL="$BASE/mysql-connector-j-26.10.0.jar"
+          curl --fail --location --retry 3 "$URL" \
+            -o upgrade-release/mysql-connector-j-26.10.0.jar
+          SHA="$(curl --fail --silent --show-error --location --retry 3 "$URL.sha1" | awk '{print $1}')"
+          [[ "$SHA" =~ ^[0-9a-fA-F]{40}$ ]]
+          printf '%s  %s\n' "$SHA" upgrade-release/mysql-connector-j-26.10.0.jar \
+            | sha1sum --check
+          sha256sum upgrade-release/mysql-connector-j-26.10.0.jar \
+            > upgrade-release/mysql-driver-input-sha256.txt
+          mkdir -p upgrade-legacy-agent-classes
+          javac --release 21 -d upgrade-legacy-agent-classes ci/LegacyMySQLDriverAgent.java
+          printf 'Manifest-Version: 1.0\nPremain-Class: com.ordwen.odailyquests.probe.LegacyMySQLDriverAgent\n\n' \
+            > upgrade-release/legacy-agent-manifest.mf
+          jar --create --file upgrade-release/legacy-mysql-driver-agent.jar \
+            --manifest upgrade-release/legacy-agent-manifest.mf \
+            -C upgrade-legacy-agent-classes .
+          sha256sum upgrade-release/legacy-mysql-driver-agent.jar \
+            >> upgrade-release/mysql-driver-input-sha256.txt
+      - name: Start disposable MySQL 8.4 for actual published 3.0.15 upgrade
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Separate database, container and port from concurrent Folia CI.
+          # No production disk mounts or inbound public network listener.
+          docker run --detach --rm --name odq-ci-upgrade-mysql \
+            --publish 127.0.0.1:13307:3306 \
+            -e MYSQL_DATABASE=odq_test -e MYSQL_USER=odq_test \
+            -e MYSQL_PASSWORD=ci_only_test -e MYSQL_ROOT_PASSWORD=ci_only_root \
+            mysql:8.4.13
+          for attempt in $(seq 1 90); do
+            if docker exec -e MYSQL_PWD=ci_only_test odq-ci-upgrade-mysql \
+                mysql --protocol=tcp --host=127.0.0.1 --user=odq_test \
+                --database=odq_test --silent --skip-column-names \
+                -e 'SELECT 1' 2>/dev/null | grep -qx '1'; then
+              echo 'Disposable historical-upgrade MySQL server ready'
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'Disposable historical-upgrade MySQL failed readiness' >&2
+          exit 1
+      - name: Upgrade genuine published 3.0.15 MySQL records to 3.0.16
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        run: |
+          python3 ci/upgrade_smoke.py \
+            smoke-server connected-crates \
+            upgrade-release/ODailyQuests3.0.15.jar \
+            upgrade-probe.jar upgraded-mysql MySQL \
+            upgrade-release/legacy-mysql-driver-agent.jar \
+            upgrade-release/mysql-connector-j-26.10.0.jar
+      - name: Stop disposable historical-upgrade MySQL container
+        if: always() && matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        run: docker rm --force odq-ci-upgrade-mysql || true
       - name: Upload evidence (no third-party binaries)
         if: always()
         uses: actions/upload-artifact@v7
@@ -212,6 +278,14 @@ jobs:
             upgraded-sqlite/clients/*.log
             upgraded-sqlite/input-sha256.json
             upgraded-sqlite/receipt.json
+            # Only logs, hashes and receipts; never upload the disposable
+            # SQL dump, MySQL account data, JDBC binary or agent jar.
+            upgrade-release/mysql-driver-input-sha256.txt
+            upgraded-mysql/before-server.console.log
+            upgraded-mysql/after-server.console.log
+            upgraded-mysql/clients/*.log
+            upgraded-mysql/input-sha256.json
+            upgraded-mysql/receipt.json
           if-no-files-found: warn
 
   fork-smoke:

@@ -78,15 +78,16 @@ Both official Vault variants with real EssentialsX wallets passed
 provider-switching at `674ef3a` and post-commit exception plus
 explicit refusal tests at `439c1e3`.
 
-A new, **not-yet-verified** job adds official stable OpenEco 1.7.0
-under VaultUnlocked on Paper 1.21.11. The test uses OpenEco's
-real SQLite wallet through a client connection, checks transaction
-and refund safety, and verifies that 105.5 remains after a full
-restart. OpenEco's other databases and released versions are not
-covered by this one fixture.
+On real isolated Paper 1.21.11, EssentialsX 2.22.0 with both
+classic Vault 1.7.3 and VaultUnlocked 2.21.0, OpenEco 1.7.0
+with VaultUnlocked and XConomy Paper 2.26.3 with VaultUnlocked
+all passed connected-client 7.0 debit/12.5 reward, provider switch,
+refusal/uncertain transaction and durable restart tests:
+https://github.com/wickidcow/ODailyQuests/actions/runs/49206632475
 
-These are not real CMI, XConomy or TNE provider tests and do not cover
-every economy plugin or VaultUnlocked multi-currency mode.
+This is not actual CMI, The Newer Economy or standalone xMoney
+testing; those remain unverified individually. Only the selected
+provider's default Vault currency is used.
 
 ## Owner acceptance on an isolated copy
 
