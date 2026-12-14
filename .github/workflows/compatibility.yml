@@ -2,14 +2,14 @@ name: Minecraft Compatibility
 
 on:
   push:
-    branches: ['**']
+    branches: ['master']
     paths:
       - 'src/**'
       - 'build.gradle'
       - 'gradle/**'
       - '.github/workflows/compatibility.yml'
   pull_request:
-    branches: ['**']
+    branches: ['master']
     paths:
       - 'src/**'
       - 'build.gradle'
@@ -44,6 +44,10 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      # Four simultaneous Gradle jobs repeatedly hit Maven Central HTTP 429.
+      # Serialize the three older API jobs while primary 26.4 remains parallel;
+      # avoids costly failed-job reruns without reducing platform coverage.
+      max-parallel: 1
       matrix:
         include:
           - label: Paper 1.21.11

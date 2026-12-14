@@ -7,7 +7,7 @@ plugins {
 }
 
 group = 'com.ordwen'
-version = "3.0.15"
+version = "3.0.16"
 
 // Build against the newest supported Paper API by default while allowing CI
 // to compile the same source against older supported APIs.
@@ -145,6 +145,7 @@ dependencies {
     /* tests */
     testImplementation 'com.zaxxer:HikariCP:7.1.0'
     testRuntimeOnly 'org.xerial:sqlite-jdbc:3.54.1.0'
+    testRuntimeOnly 'com.mysql:mysql-connector-j:26.10.0'
     testRuntimeOnly 'com.h2database:h2:2.5.252'
     testImplementation platform('org.junit:junit-bom:5.12.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'

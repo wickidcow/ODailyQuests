@@ -22,14 +22,20 @@ public class ProgressionFile extends APluginFile {
             PluginLogger.info("Progression file created.");
         }
 
-        config = new YamlConfiguration();
-
-        try {
-            config.load(file);
-            PluginLogger.fine("Progression file successfully loaded (YAML).");
-        } catch (Exception e) {
-            PluginLogger.error("An error occurred while loading the progression file.");
-            PluginLogger.error(e.getMessage());
-        }
+        // A malformed file must not be silently interpreted as an empty player
+        // database: doing so could overwrite existing progress on the next save.
+        config = readConfiguration(file);
+        PluginLogger.fine("Progression file successfully loaded (YAML).");
     }
+    static YamlConfiguration readConfiguration(File source) {
+        YamlConfiguration parsed = new YamlConfiguration();
+        try {
+            parsed.load(source);
+        } catch (Exception error) {
+            PluginLogger.error("Refusing to initialize invalid progression.yml: " + error.getMessage());
+            throw new IllegalStateException("Invalid progression.yml; restore from a backup before restarting.", error);
+        }
+        return parsed;
+    }
+
 }

@@ -3,6 +3,7 @@ package com.ordwen.odailyquests.quests.features;
 import com.ordwen.odailyquests.ODailyQuests;
 import com.ordwen.odailyquests.files.implementations.QuestsFiles;
 import com.ordwen.odailyquests.quests.types.AbstractQuest;
+import com.ordwen.odailyquests.tools.MainConfigCache;
 import com.ordwen.odailyquests.tools.PluginLogger;
 import com.ordwen.odailyquests.tools.RenewSchedule;
 import org.bukkit.configuration.ConfigurationSection;
@@ -27,8 +28,8 @@ public final class QuestFeatures {
     private QuestFeatures() {
     }
 
-    private static YamlConfiguration mainConfig() {
-        return YamlConfiguration.loadConfiguration(new File(ODailyQuests.INSTANCE.getDataFolder(), "config.yml"));
+    private static FileConfiguration mainConfig() {
+        return MainConfigCache.get();
     }
 
     private static ConfigurationSection questSection(AbstractQuest quest) {

@@ -7,8 +7,8 @@ import com.ordwen.odailyquests.quests.types.AbstractQuest;
 import com.ordwen.odailyquests.quests.player.PlayerQuests;
 import com.ordwen.odailyquests.quests.player.progression.Progression;
 import com.ordwen.odailyquests.quests.player.progression.QuestLoaderUtils;
+import com.ordwen.odailyquests.quests.player.progression.storage.RequiredAmountMatcher;
 import com.ordwen.odailyquests.files.implementations.ProgressionFile;
-import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
@@ -16,6 +16,7 @@ import org.bukkit.entity.Player;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 public class LoadProgressionYAML extends ProgressionLoader {
 
@@ -25,29 +26,46 @@ public class LoadProgressionYAML extends ProgressionLoader {
         this.progressionFile = progressionFile;
     }
 
-    public void loadPlayerQuests(String playerName, Map<String, PlayerQuests> activeQuests, boolean sendStatusMessage) {
-        Debugger.write("Entering loadPlayerQuests (YAML) method for player " + playerName + ".");
+    /**
+     * Called from the ordered progression IO worker. Read only primitive YAML
+     * data here; all Player calls, quest selection and status messages happen
+     * later on this player's entity scheduler.
+     */
+    public void loadPlayerQuests(Player player, String playerName, String playerUuid,
+                                 Map<String, PlayerQuests> activeQuests,
+                                 boolean sendStatusMessage, BooleanSupplier stillCurrent) {
+        if (!stillCurrent.getAsBoolean()) return;
 
-        ODailyQuests.morePaperLib.scheduling().asyncScheduler().run(() -> {
-            Debugger.write("Running async task to load progression of " + playerName + " from YAML file.");
+        final ConfigurationSection playerSection;
+        synchronized (progressionFile) {
             final FileConfiguration config = progressionFile.getConfig();
-            final Player player = Bukkit.getPlayer(playerName);
+            playerSection = copyPlayerSection(config.getConfigurationSection(playerUuid));
+        }
 
-            if (player == null) {
-                handlePlayerDisconnected(playerName);
-                return;
-            }
-
-            final String playerUuid = player.getUniqueId().toString();
-            final ConfigurationSection playerSection = config.getConfigurationSection(playerUuid);
+        ODailyQuests.morePaperLib.scheduling().entitySpecificScheduler(player).run(() -> {
+            if (!ODailyQuests.INSTANCE.isEnabled()
+                    || !player.isOnline()
+                    || !stillCurrent.getAsBoolean()
+                    || activeQuests.containsKey(playerName)) return;
 
             if (playerSection == null) {
                 handleNewPlayer(playerName, activeQuests);
-                return;
+            } else {
+                loadExistingPlayerData(playerName, activeQuests, player,
+                        playerSection, sendStatusMessage);
             }
+        }, () -> handlePlayerDisconnected(playerName));
+    }
 
-            loadExistingPlayerData(playerName, activeQuests, player, playerSection, sendStatusMessage);
-        });
+    /** Copies stored primitive fields before releasing the YAML file monitor. */
+    static ConfigurationSection copyPlayerSection(ConfigurationSection live) {
+        if (live == null) return null;
+        org.bukkit.configuration.file.YamlConfiguration snapshot =
+                new org.bukkit.configuration.file.YamlConfiguration();
+        for (String key : live.getKeys(true)) {
+            if (!live.isConfigurationSection(key)) snapshot.set(key, live.get(key));
+        }
+        return snapshot;
     }
 
     private void loadExistingPlayerData(
@@ -59,10 +77,10 @@ public class LoadProgressionYAML extends ProgressionLoader {
     ) {
         Debugger.write("Player " + playerName + " has data in progression file.");
 
-        final long timestamp = playerSection.getLong(".timestamp");
-        final int achievedQuests = playerSection.getInt(".achievedQuests");
-        final int totalAchievedQuests = playerSection.getInt(".totalAchievedQuests");
-        final int recentRerolls = playerSection.getInt(".recentRolls");
+        final long timestamp = playerSection.getLong("timestamp");
+        final int achievedQuests = playerSection.getInt("achievedQuests");
+        final int totalAchievedQuests = playerSection.getInt("totalAchievedQuests");
+        final int recentRerolls = readRecentRerolls(playerSection);
 
         final StoredPlayerProgression data = new StoredPlayerProgression(
                 timestamp,
@@ -94,13 +112,21 @@ public class LoadProgressionYAML extends ProgressionLoader {
         registerLoadedPlayerQuests(player, activeQuests, totalAchievedQuestsByCategory, quests, data, sendStatusMessage);
     }
 
+    /** The writer uses recentRerolls. Older files may have the legacy recentRolls key. */
+    static int readRecentRerolls(ConfigurationSection playerSection) {
+        if (playerSection.isSet("recentRerolls")) {
+            return Math.max(0, playerSection.getInt("recentRerolls"));
+        }
+        return Math.max(0, playerSection.getInt("recentRolls", 0));
+    }
+
     private LinkedHashMap<AbstractQuest, Progression> loadPlayerQuestsFromConfig(String playerName, ConfigurationSection playerSection) {
         final LinkedHashMap<AbstractQuest, Progression> quests = new LinkedHashMap<>();
-        final ConfigurationSection questsSection = playerSection.getConfigurationSection(".quests");
+        final ConfigurationSection questsSection = playerSection.getConfigurationSection("quests");
 
         if (questsSection == null) {
             handleMissingQuests(playerName);
-            return quests;
+            return null;
         }
 
         for (String key : questsSection.getKeys(false)) {
@@ -127,7 +153,7 @@ public class LoadProgressionYAML extends ProgressionLoader {
                 return null;
             }
 
-            if (!quest.isRandomRequired() && requiredAmount != Integer.parseInt(quest.getRequiredAmountRaw())) {
+            if (!RequiredAmountMatcher.matches(quest, requiredAmount)) {
                 requiredAmountNotEqual(playerName);
                 return null;
             }

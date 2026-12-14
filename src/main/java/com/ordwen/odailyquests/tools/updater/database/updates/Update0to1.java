@@ -6,6 +6,7 @@ import com.ordwen.odailyquests.configuration.essentials.Debugger;
 import com.ordwen.odailyquests.enums.SQLQuery;
 import com.ordwen.odailyquests.enums.StorageMode;
 import com.ordwen.odailyquests.quests.player.PlayerQuests;
+import com.ordwen.odailyquests.quests.player.progression.storage.ProgressionSnapshot;
 import com.ordwen.odailyquests.quests.player.progression.Progression;
 import com.ordwen.odailyquests.quests.types.AbstractQuest;
 import com.ordwen.odailyquests.tools.PluginLogger;
@@ -221,7 +222,8 @@ public class Update0to1 extends DatabaseUpdater {
             playerQuests.setAchievedQuests(achievedQuests);
             playerQuests.setTotalAchievedQuests(totalAchievedQuests);
 
-            databaseManager.getSqlManager().getSaveProgressionSQL().saveProgression(playerName, playerUuid, playerQuests, true);
+            databaseManager.getSqlManager().getSaveProgressionSQL().saveProgression(
+                    ProgressionSnapshot.capture(playerName, playerUuid, playerQuests));
             Debugger.write("Player " + playerName + " data saved in the new schema.");
         } catch (SQLException e) {
             Debugger.write("An error occurred while saving player " + playerUuid + " data.");

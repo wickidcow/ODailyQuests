@@ -77,7 +77,9 @@ try:
     # Verify the entire Doctor command completes and the process remains alive.
     wait_for(lambda line: "-------------------------------" in line, 20)
     command("version ODailyQuests")
-    wait_for(lambda line: "ODailyQuests version 3.0.15" in line, 30)
+    version_source = (pathlib.Path(__file__).resolve().parent.parent / "build.gradle").read_text(encoding="utf-8")
+    expected_version = re.search(r'^version = "([^"]+)"', version_source, re.MULTILINE).group(1)
+    wait_for(lambda line: "ODailyQuests version " + expected_version in line, 30)
     if any(re.search(r"Error occurred while enabling ODailyQuests|ExcellentCrates quest hook could not register|Disabling ODailyQuests", line) for line in seen):
         raise RuntimeError("Plugin enable/hook failure found in console")
     command("stop")

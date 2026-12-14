@@ -5,6 +5,7 @@ import com.ordwen.odailyquests.configuration.essentials.Debugger;
 import com.ordwen.odailyquests.configuration.functionalities.CompleteOnlyOnClick;
 import com.ordwen.odailyquests.configuration.functionalities.DisabledWorlds;
 import com.ordwen.odailyquests.quests.player.progression.PlayerProgressor;
+import com.ordwen.odailyquests.quests.player.PlayerQuests;
 import com.ordwen.odailyquests.quests.player.progression.Progression;
 import com.ordwen.odailyquests.quests.player.progression.clickable.commands.*;
 import com.ordwen.odailyquests.quests.types.*;
@@ -18,6 +19,9 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.AbstractMap;
+import java.util.List;
 
 public abstract class ClickableChecker extends PlayerProgressor {
 
@@ -28,18 +32,40 @@ public abstract class ClickableChecker extends PlayerProgressor {
 
         if (isWorldDisabled(player.getWorld().getName())) return;
 
-        final Map<AbstractQuest, Progression> playerQuests = ODailyQuestsAPI.getPlayerQuests(player.getName()).getQuests();
-        for (Map.Entry<AbstractQuest, Progression> entry : playerQuests.entrySet()) {
+        final PlayerQuests playerQuests = ODailyQuestsAPI.getPlayerQuests(player.getName());
+        if (playerQuests == null) return;
+
+        final Map<AbstractQuest, Progression> activeAssignments = playerQuests.getQuests();
+        // Completion can synchronously advance a quest chain and replace a map
+        // entry. Never iterate the live LinkedHashMap while executing commands.
+        for (Map.Entry<AbstractQuest, Progression> entry : snapshotAssignments(activeAssignments)) {
             final AbstractQuest abstractQuest = entry.getKey();
             final Progression progression = entry.getValue();
 
-            if (progression.isAchieved()) continue;
+            // A previous click or reload can have replaced this assignment.
+            if (activeAssignments.get(abstractQuest) != progression
+                    || progression == null || progression.isAchieved()) continue;
 
             QuestCommand<? extends AbstractQuest> command = createCommandForQuest(abstractQuest, progression, context, clickedItem, villager);
             if (command != null) {
                 command.execute();
             }
         }
+    }
+
+    /**
+     * Immutable entry references avoid fail-fast iterators when completing one
+     * quest advances a chain, while retaining identity checks for stale entries.
+     * Called from the player's owning event thread; no asynchronous access.
+     */
+    static List<Map.Entry<AbstractQuest, Progression>> snapshotAssignments(
+            Map<AbstractQuest, Progression> assignments) {
+        if (assignments == null || assignments.isEmpty()) return List.of();
+        final List<Map.Entry<AbstractQuest, Progression>> snapshot = new ArrayList<>();
+        for (Map.Entry<AbstractQuest, Progression> entry : assignments.entrySet()) {
+            snapshot.add(new AbstractMap.SimpleImmutableEntry<>(entry));
+        }
+        return List.copyOf(snapshot);
     }
 
     /**

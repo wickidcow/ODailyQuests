@@ -6,10 +6,11 @@ prefix: "O'DailyQuests"
 authors: [ Ordwen ]
 description: Add more objectives and dynamize your server !
 website: https://github.com/wickidcow/ODailyQuests
-softdepend: [ Vault, TokenManager, Citizens, FancyNpcs, PlaceholderAPI, PlayerPoints, MythicMobs, EliteMobs, WildStacker, RoseStacker, Multiverse-Core, MyWorlds, HeadDatabase, Oraxen, ItemsAdder, Nexo, CoinsEngine, ExcellentEconomy, Towny, WorldGuard, WorldEdit, FastAsyncWorldEdit, UltimateAutoRestart, PyroFishingPro, PyroAPI, ValhallaMMO, Votifier, NuVotifier, KGenerators, CustomCrops, CustomFishing, EvenMoreFish, eco, ExcellentCrates, MMOItems, MMOCore, PlotSquared, Slimefun, mcMMO, Rebar, Pylon, Jobs, JobsReborn, BetterHorses, floodgate ]
+softdepend: [ Vault, VaultUnlocked, Essentials, openeco, XConomy, xMoney, CMI, CMILib, CMIInjector, TokenManager, Citizens, FancyNpcs, PlaceholderAPI, PlayerPoints, MythicMobs, EliteMobs, WildStacker, RoseStacker, Multiverse-Core, MyWorlds, HeadDatabase, Oraxen, ItemsAdder, Nexo, CoinsEngine, ExcellentEconomy, Towny, WorldGuard, WorldEdit, FastAsyncWorldEdit, UltimateAutoRestart, PyroFishingPro, PyroAPI, ValhallaMMO, Votifier, NuVotifier, KGenerators, CustomCrops, CustomFishing, EvenMoreFish, eco, ExcellentCrates, MMOItems, MMOCore, PlotSquared, Slimefun, mcMMO, Rebar, Pylon, Jobs, JobsReborn, BetterHorses, floodgate ]
 libraries:
   - com.zaxxer:HikariCP:7.1.0
   - org.xerial:sqlite-jdbc:3.54.1.0
+  - com.mysql:mysql-connector-j:26.10.0
   - com.jeff-media:custom-block-data:2.2.5
   - com.h2database:h2:2.5.252
 

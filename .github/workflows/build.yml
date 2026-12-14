@@ -2,10 +2,10 @@ name: Build ODailyQuests
 
 on:
   push:
-    branches: ['**']
+    branches: ['master']
     tags: ['v*']
   pull_request:
-    branches: ['**']
+    branches: ['master']
   workflow_dispatch:
 
 permissions:

@@ -2,7 +2,7 @@ name: Isolated Paper runtime smoke
 
 on:
   push:
-    branches: ['**']
+    branches: ['master']
     paths:
       - 'src/**'
       - 'build.gradle'
@@ -10,7 +10,7 @@ on:
       - 'ci/**'
       - '.github/workflows/runtime-smoke.yml'
   pull_request:
-    branches: ['**']
+    branches: ['master']
     paths:
       - 'src/**'
       - 'build.gradle'
@@ -42,14 +42,16 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: smoke-plugin
-          path: build/libs/ODailyQuests-3.0.15.jar
+          path: build/libs/ODailyQuests-*.jar
           if-no-files-found: error
 
   smoke:
     needs: build
     name: Paper ${{ matrix.paper }} / crates ${{ matrix.crates }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The Paper 26.3 / crates 7.3 fixture performs three full historical
+    # 3.0.15-to-3.0.16 upgrades. Allow a bounded extra MySQL restart.
+    timeout-minutes: ${{ matrix.paper == '26.3' && matrix.crates == '7.3.0' && 28 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -77,7 +79,8 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '25'
+          # Validate the oldest supported Minecraft server on its Java 21 floor.
+          java-version: ${{ matrix.paper == '1.21.11' && '21' || '25' }}
       - uses: actions/download-artifact@v8
         with:
           name: smoke-plugin
@@ -105,7 +108,7 @@ jobs:
           jq '{id, number, channel, downloads: {"server:default": .downloads."server:default"}}' <<< "$BUILD" | tee smoke-server/paper-build.json
           curl --fail --location --retry 3 -H "User-Agent: $UA" "$URL" -o smoke-server/paper.jar
           printf '%s  %s\n' "$SHA" smoke-server/paper.jar | sha256sum --check
-          cp smoke-plugin/ODailyQuests-3.0.15.jar smoke-server/plugins/
+          cp smoke-plugin/ODailyQuests-*.jar smoke-server/plugins/
           if [[ "$CRATES" != none ]]; then
             if [[ "$NIGHTCORE" == '2.17.0' ]]; then
               # 7.3.0 needs the December 6 NightCore release; Hangar can lag Modrinth.
@@ -159,6 +162,98 @@ jobs:
           cp ci/crate-probe-plugin.yml crate-probe-classes/plugin.yml
           jar --create --file crate-runtime-probe.jar -C crate-probe-classes .
           python3 ci/connected_crates.py smoke-server connected-crates crate-runtime-probe.jar
+      - name: Download and pin actual published 3.0.15 release JAR for upgrade test
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p upgrade-release
+          curl --fail --location --retry 3 \
+            -H 'User-Agent: ODailyQuests-3.0.15-to-3.0.16-CI/1.0' \
+            'https://github.com/wickidcow/ODailyQuests/releases/download/v3.0.15/ODailyQuests3.0.15.jar' \
+            -o upgrade-release/ODailyQuests3.0.15.jar
+          # Digest is pinned to GitHub's published 3.0.15 asset metadata.
+          echo '37571a32b40ab234b462da0f3ded1028da43050a860a485eff411a14cdf56250  upgrade-release/ODailyQuests3.0.15.jar' | sha256sum --check
+      - name: Compile CI-only old-to-new player-state upgrade probe
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          CP="$(find smoke-server -type f -name '*.jar' -printf '%p:' | sed 's/:$//')"
+          mkdir -p upgrade-probe-classes
+          javac --release 21 -cp "$CP" -d upgrade-probe-classes ci/UpgradeRuntimeProbe.java
+          cp ci/upgrade-probe-plugin.yml upgrade-probe-classes/plugin.yml
+          jar --create --file upgrade-probe.jar -C upgrade-probe-classes .
+      - name: Upgrade actual 3.0.15 saved YAML data to 3.0.16 on Paper 26.3
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        run: python3 ci/upgrade_smoke.py smoke-server connected-crates upgrade-release/ODailyQuests3.0.15.jar upgrade-probe.jar upgraded-yaml YAML
+      - name: Upgrade actual 3.0.15 saved SQLite data to 3.0.16 on Paper 26.3
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        run: python3 ci/upgrade_smoke.py smoke-server connected-crates upgrade-release/ODailyQuests3.0.15.jar upgrade-probe.jar upgraded-sqlite SQLite
+      - name: Attach external MySQL Connector/J to published 3.0.15 JAR (CI only)
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The published 3.0.15 JAR has MySQL support but no Connector/J
+          # plugin.yml library. Keep that old JAR byte-for-byte UNCHANGED.
+          # Download a driver explicitly and inject it via this disposable
+          # Java agent ONLY while running the old 3.0.15 process.
+          BASE='https://repo.maven.apache.org/maven2/com/mysql/mysql-connector-j/26.10.0'
+          URL="$BASE/mysql-connector-j-26.10.0.jar"
+          curl --fail --location --retry 3 "$URL" \
+            -o upgrade-release/mysql-connector-j-26.10.0.jar
+          SHA="$(curl --fail --silent --show-error --location --retry 3 "$URL.sha1" | awk '{print $1}')"
+          [[ "$SHA" =~ ^[0-9a-fA-F]{40}$ ]]
+          printf '%s  %s\n' "$SHA" upgrade-release/mysql-connector-j-26.10.0.jar \
+            | sha1sum --check
+          sha256sum upgrade-release/mysql-connector-j-26.10.0.jar \
+            > upgrade-release/mysql-driver-input-sha256.txt
+          mkdir -p upgrade-legacy-agent-classes
+          javac --release 21 -d upgrade-legacy-agent-classes ci/LegacyMySQLDriverAgent.java
+          printf 'Manifest-Version: 1.0\nPremain-Class: com.ordwen.odailyquests.probe.LegacyMySQLDriverAgent\n\n' \
+            > upgrade-release/legacy-agent-manifest.mf
+          jar --create --file upgrade-release/legacy-mysql-driver-agent.jar \
+            --manifest upgrade-release/legacy-agent-manifest.mf \
+            -C upgrade-legacy-agent-classes .
+          sha256sum upgrade-release/legacy-mysql-driver-agent.jar \
+            >> upgrade-release/mysql-driver-input-sha256.txt
+      - name: Start disposable MySQL 8.4 for actual published 3.0.15 upgrade
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Separate database, container and port from concurrent Folia CI.
+          # No production disk mounts or inbound public network listener.
+          docker run --detach --rm --name odq-ci-upgrade-mysql \
+            --publish 127.0.0.1:13307:3306 \
+            -e MYSQL_DATABASE=odq_test -e MYSQL_USER=odq_test \
+            -e MYSQL_PASSWORD=ci_only_test -e MYSQL_ROOT_PASSWORD=ci_only_root \
+            mysql:8.4.13
+          for attempt in $(seq 1 90); do
+            if docker exec -e MYSQL_PWD=ci_only_test odq-ci-upgrade-mysql \
+                mysql --protocol=tcp --host=127.0.0.1 --user=odq_test \
+                --database=odq_test --silent --skip-column-names \
+                -e 'SELECT 1' 2>/dev/null | grep -qx '1'; then
+              echo 'Disposable historical-upgrade MySQL server ready'
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'Disposable historical-upgrade MySQL failed readiness' >&2
+          exit 1
+      - name: Upgrade genuine published 3.0.15 MySQL records to 3.0.16
+        if: matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        run: |
+          python3 ci/upgrade_smoke.py \
+            smoke-server connected-crates \
+            upgrade-release/ODailyQuests3.0.15.jar \
+            upgrade-probe.jar upgraded-mysql MySQL \
+            upgrade-release/legacy-mysql-driver-agent.jar \
+            upgrade-release/mysql-connector-j-26.10.0.jar
+      - name: Stop disposable historical-upgrade MySQL container
+        if: always() && matrix.paper == '26.3' && matrix.crates == '7.3.0'
+        run: docker rm --force odq-ci-upgrade-mysql || true
       - name: Upload evidence (no third-party binaries)
         if: always()
         uses: actions/upload-artifact@v7
@@ -173,4 +268,426 @@ jobs:
             connected-crates/server.console.log
             connected-crates/client.console.log
             connected-crates/receipt.json
+            upgraded-yaml/before-server.console.log
+            upgraded-yaml/after-server.console.log
+            upgraded-yaml/clients/*.log
+            upgraded-yaml/input-sha256.json
+            upgraded-yaml/receipt.json
+            upgraded-sqlite/before-server.console.log
+            upgraded-sqlite/after-server.console.log
+            upgraded-sqlite/clients/*.log
+            upgraded-sqlite/input-sha256.json
+            upgraded-sqlite/receipt.json
+            # Only logs, hashes and receipts; never upload the disposable
+            # SQL dump, MySQL account data, JDBC binary or agent jar.
+            upgrade-release/mysql-driver-input-sha256.txt
+            upgraded-mysql/before-server.console.log
+            upgraded-mysql/after-server.console.log
+            upgraded-mysql/clients/*.log
+            upgraded-mysql/input-sha256.json
+            upgraded-mysql/receipt.json
+          if-no-files-found: warn
+
+  fork-smoke:
+    needs: build
+    name: ${{ matrix.platform }} ${{ matrix.minecraft }} / startup and Doctor
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: purpur
+            minecraft: '26.4'
+          - platform: folia
+            minecraft: '26.3'
+          - platform: leaf
+            minecraft: '26.3'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@v8
+        with:
+          name: smoke-plugin
+          path: smoke-plugin
+      - name: Download official server build into isolated test directory
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          MC: ${{ matrix.minecraft }}
+          # Only the official GitHub REST request receives this read-only
+          # token; never pass it to third-party download URLs.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p smoke-server/plugins
+          UA='ODailyQuests-fork-smoke/1.0 (https://github.com/wickidcow/ODailyQuests)'
+          case "$PLATFORM" in
+            purpur)
+              META="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" "https://api.purpurmc.org/v2/purpur/$MC/latest")"
+              MD5="$(jq -er '.md5' <<< "$META")"
+              curl --fail --location --retry 3 -H "User-Agent: $UA" "https://api.purpurmc.org/v2/purpur/$MC/latest/download" -o smoke-server/paper.jar
+              printf '%s  %s\n' "$MD5" smoke-server/paper.jar | md5sum --check
+              ;;
+            folia)
+              BUILDS="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" "https://fill.papermc.io/v3/projects/folia/versions/$MC/builds")"
+              BUILD="$(jq -c 'first(.[] | select(.channel == "STABLE")) // first(.[] | select(.channel == "BETA" or .channel == "ALPHA")) // empty' <<< "$BUILDS")"
+              test -n "$BUILD"
+              URL="$(jq -er '.downloads."server:default".url' <<< "$BUILD")"
+              SHA="$(jq -er '.downloads."server:default".checksums.sha256' <<< "$BUILD")"
+              curl --fail --location --retry 3 -H "User-Agent: $UA" "$URL" -o smoke-server/paper.jar
+              printf '%s  %s\n' "$SHA" smoke-server/paper.jar | sha256sum --check
+              ;;
+            leaf)
+              # Shared CI runner IPs can exhaust unauthenticated GitHub API
+              # quotas (HTTP 403); authenticated reads avoid that throttle.
+              RELEASE="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/Winds-Studio/Leaf/releases/tags/ver-$MC")"
+              ASSET="$(jq -ce 'first(.assets[] | select(.name | endswith(".jar")))' <<< "$RELEASE")"
+              URL="$(jq -er '.browser_download_url' <<< "$ASSET")"
+              DIGEST="$(jq -er '.digest' <<< "$ASSET")"
+              [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+              curl --fail --location --retry 3 -H "User-Agent: $UA" "$URL" -o smoke-server/paper.jar
+              printf '%s  %s\n' "${DIGEST#sha256:}" smoke-server/paper.jar | sha256sum --check
+              ;;
+            *) echo "Unknown server platform: $PLATFORM" >&2; exit 1 ;;
+          esac
+          cp smoke-plugin/ODailyQuests-*.jar smoke-server/plugins/
+          if [[ "$PLATFORM" == 'leaf' ]]; then
+            # QuantumLeaper creates leaf-loader.yml and intentionally exits on its
+            # first invocation. Bootstrap once before the actual runtime smoke.
+            (cd smoke-server && java -Xms128M -Xmx1G -jar paper.jar --nogui)
+            test -s smoke-server/config/leaf-loader.yml
+          fi
+          sha256sum smoke-server/paper.jar smoke-server/plugins/*.jar | tee smoke-server/input-sha256.txt
+      - name: Verify exact Minecraft version, Doctor and clean shutdown
+        env:
+          MC: ${{ matrix.minecraft }}
+        run: python3 ci/paper_smoke.py smoke-server none "$MC"
+      - name: Set up Node for two disposable Folia clients
+        if: matrix.platform == 'folia'
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install pinned 1.21.11 wire client
+        if: matrix.platform == 'folia'
+        working-directory: ci/connected-client
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Download and verify pinned VaultUnlocked 2.21.0 (Folia 26.3)
+        if: matrix.platform == 'folia'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Pinned official Modrinth release with SHA-512 verification;
+          # the Economy provider itself is CI-only, never shipped.
+          META="$(curl --fail --silent --show-error --retry 3 \
+            -H 'User-Agent: ODQ-Vault-Folia-Isolated-CI/1.0' \
+            'https://api.modrinth.com/v2/project/vaultunlocked/version')"
+          FILE="$(jq -cer 'first(.[] | select(.version_number == "2.21.0")
+                       | .files[] | select(.primary == true))' <<< "$META")"
+          URL="$(jq -er '.url' <<< "$FILE")"
+          SHA="$(jq -er '.hashes.sha512' <<< "$FILE")"
+          [[ "$SHA" =~ ^[0-9a-f]{128}$ ]]
+          curl --fail --location --retry 3 -H 'User-Agent: ODQ-Vault-Folia-Isolated-CI/1.0' \
+            "$URL" -o smoke-server/plugins/VaultUnlocked.jar
+          printf '%s  %s\n' "$SHA" smoke-server/plugins/VaultUnlocked.jar | sha512sum --check
+          # The verified JAR is authoritative; do not reject harmless
+          # descriptor formatting or namespace differences here. The CI
+          # plugin checks the actual Vault registration at runtime.
+          unzip -p smoke-server/plugins/VaultUnlocked.jar plugin.yml > /dev/null
+          unzip -p smoke-server/plugins/VaultUnlocked.jar plugin.yml |
+            grep -E '^[[:space:]]*(name|version):' || true
+      - name: Compile CI-only Folia dual-region probe
+        if: matrix.platform == 'folia'
+        shell: bash
+        run: |
+          set -euo pipefail
+          CP="$(find smoke-server -type f -name '*.jar' -printf '%p:' | sed 's/:$//')"
+          mkdir -p folia-probe-classes
+          javac --release 21 -cp "$CP" -d folia-probe-classes ci/FoliaRegionProbe.java ci/FixtureEconomy.java
+          cp ci/folia-probe-plugin.yml folia-probe-classes/plugin.yml
+          jar --create --file folia-region-probe.jar -C folia-probe-classes .
+      - name: Two connected Folia regions — rapid reconnect and SQLite restart
+        if: matrix.platform == 'folia'
+        run: python3 ci/connected_folia.py smoke-server connected-folia-sqlite folia-region-probe.jar SQLite
+      - name: Two connected Folia regions — rapid reconnect and YAML restart
+        if: matrix.platform == 'folia'
+        run: python3 ci/connected_folia.py smoke-server connected-folia-yaml folia-region-probe.jar YAML
+      - name: Start disposable MySQL 8.4 server for Folia test
+        if: matrix.platform == 'folia'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Ephemeral, no mounted production data; exposed only on the runner loopback.
+          docker run --detach --rm --name odq-ci-mysql --publish 127.0.0.1:13306:3306 \
+            -e MYSQL_DATABASE=odq_test -e MYSQL_USER=odq_test \
+            -e MYSQL_PASSWORD=ci_only_test -e MYSQL_ROOT_PASSWORD=ci_only_root \
+            mysql:8.4.13
+          for attempt in $(seq 1 90); do
+            if docker exec -e MYSQL_PWD=ci_only_test odq-ci-mysql \
+                mysql --protocol=tcp --host=127.0.0.1 --user=odq_test \
+                --database=odq_test --silent --skip-column-names \
+                -e 'SELECT 1' 2>/dev/null | grep -qx '1'; then
+              echo 'Disposable MySQL server is ready'
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'MySQL fixture did not start' >&2
+          exit 1
+      - name: Two connected Folia regions — rapid reconnect and MySQL restart
+        if: matrix.platform == 'folia'
+        run: python3 ci/connected_folia.py smoke-server connected-folia-mysql folia-region-probe.jar MySQL
+      - name: Stop disposable MySQL container
+        if: ${{ always() && matrix.platform == 'folia' }}
+        run: docker rm --force odq-ci-mysql || true
+      - name: Upload input hashes and runtime logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fork-smoke-${{ matrix.platform }}-${{ matrix.minecraft }}
+          path: |
+            smoke-server/console.log
+            smoke-server/logs/latest.log
+            smoke-server/input-sha256.txt
+            connected-folia-sqlite/initial-server.console.log
+            connected-folia-sqlite/restart-server.console.log
+            connected-folia-sqlite/input-sha256.txt
+            connected-folia-sqlite/clients/*.log
+            connected-folia-sqlite/receipt.json
+            connected-folia-yaml/initial-server.console.log
+            connected-folia-yaml/restart-server.console.log
+            connected-folia-yaml/input-sha256.txt
+            connected-folia-yaml/clients/*.log
+            connected-folia-yaml/receipt.json
+            connected-folia-mysql/initial-server.console.log
+            connected-folia-mysql/restart-server.console.log
+            connected-folia-mysql/input-sha256.txt
+            connected-folia-mysql/clients/*.log
+            connected-folia-mysql/receipt.json
+          if-no-files-found: warn
+
+  persistent-economy-smoke:
+    needs: build
+    name: Paper 1.21.11 / ${{ matrix.provider }} + ${{ matrix.vault }} Vault economy
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - provider: essentials
+            vault: unlocked
+          - provider: essentials
+            vault: classic
+          - provider: openeco
+            vault: unlocked
+          - provider: xconomy
+            vault: unlocked
+          # xMoney provides its own complete standard Vault API: no Vault JAR.
+          - provider: xmoney
+            vault: standalone
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install pinned real 1.21.11 wire client
+        working-directory: ci/connected-client
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@v8
+        with:
+          name: smoke-plugin
+          path: smoke-plugin
+      - name: Download and verify official Paper, selected Vault and real provider
+        shell: bash
+        env:
+          VAULT_VARIANT: ${{ matrix.vault }}
+          ECONOMY_PROVIDER: ${{ matrix.provider }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p economy-source/plugins
+          UA='ODailyQuests-persistent-economy-CI/1.0 (https://github.com/wickidcow/ODailyQuests)'
+          BUILDS="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" \
+            'https://fill.papermc.io/v3/projects/paper/versions/1.21.11/builds')"
+          BUILD="$(jq -c 'first(.[] | select(.channel == "STABLE")) // empty' <<< "$BUILDS")"
+          test -n "$BUILD"
+          PAPER_URL="$(jq -er '.downloads."server:default".url' <<< "$BUILD")"
+          PAPER_SHA="$(jq -er '.downloads."server:default".checksums.sha256' <<< "$BUILD")"
+          curl --fail --location --retry 3 -H "User-Agent: $UA" "$PAPER_URL" \
+            -o economy-source/paper.jar
+          printf '%s  %s\n' "$PAPER_SHA" economy-source/paper.jar | sha256sum --check
+
+          # Use one real economy at a time, never two competing wallets.
+          case "$ECONOMY_PROVIDER" in
+            essentials)
+              # Official stable EssentialsX 2.22.0 release.
+              curl --fail --location --retry 3 -H "User-Agent: $UA" \
+                'https://github.com/EssentialsX/Essentials/releases/download/2.22.0/EssentialsX-2.22.0.jar' \
+                -o economy-source/plugins/EssentialsX.jar
+              echo 'bda4685105977fca2e209820a9f0ad24275bd103390a03236f38e59bfdac58e6  economy-source/plugins/EssentialsX.jar' \
+                | sha256sum --check
+              ;;
+            openeco)
+              # Official stable OpenEco 1.7.0 JAR; do not use a dev snapshot.
+              curl --fail --location --retry 3 -H "User-Agent: $UA" \
+                'https://github.com/Alexteens24/OpenEco/releases/download/v1.7.0/OpenEco-1.7.0.jar' \
+                -o economy-source/plugins/OpenEco.jar
+              echo '90c126d8a9258d63a25b930aa87506cc1b872d98efe6f697e11a304760d2b19a  economy-source/plugins/OpenEco.jar' \
+                | sha256sum --check
+              ;;
+            xconomy)
+              # XConomy 2.26.3 is the last official published Paper release.
+              # Unlike OpenEco, GitHub does not publish its asset digest.
+              # Pin release ID, exact asset ID/name/length and record SHA-256
+              # of downloaded bytes in the immutable CI evidence artifact.
+              RELEASE="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                'https://api.github.com/repos/YiC200333/XConomy/releases/tags/2.26.3')"
+              test "$(jq -er '.id' <<< "$RELEASE")" = 160749247
+              ASSET="$(jq -cer 'first(.assets[] | select(.id == 174203790
+                and .name == "XConomy-Paper-2.26.3.jar" and .size == 415176))' <<< "$RELEASE")"
+              URL="$(jq -er '.browser_download_url' <<< "$ASSET")"
+              test "$URL" = 'https://github.com/YiC200333/XConomy/releases/download/2.26.3/XConomy-Paper-2.26.3.jar'
+              curl --fail --location --retry 3 -H "User-Agent: $UA" "$URL" \
+                -o economy-source/plugins/XConomy.jar
+              test "$(stat -c '%s' economy-source/plugins/XConomy.jar)" = 415176
+              echo 'Official XConomy 2.26.3 Paper asset ID 174203790 SHA-256:'
+              sha256sum economy-source/plugins/XConomy.jar
+              ;;
+            xmoney)
+              # Official Hangar xMoney 1.0.1. xMoney is its own Vault host,
+              # and must be loaded ALONE with NO standalone Vault JAR.
+              # The publisher currently offers this version at Hangar.
+              URL='https://hangar.papermc.io/api/v1/projects/xena-studios/xMoney/versions/1.0.1/PAPER/download'
+              curl --fail --location --retry 3 -H "User-Agent: $UA" "$URL" \
+                -o economy-source/plugins/xMoney.jar
+              SIZE="$(stat -c '%s' economy-source/plugins/xMoney.jar)"
+              test "$SIZE" -gt 300000 && test "$SIZE" -lt 450000
+              unzip -Z1 economy-source/plugins/xMoney.jar | grep -x 'net/milkbowl/vault/economy/Economy.class'
+              echo 'Official Hangar xMoney 1.0.1 SHA-256 (CI receipt):'
+              sha256sum economy-source/plugins/xMoney.jar
+              ;;
+            *) echo "Unsupported provider: $ECONOMY_PROVIDER" >&2; exit 1 ;;
+          esac
+
+          # Both variants register the legacy Vault Economy interface.
+          # Never place both plugin JARs in the same test server.
+          case "$VAULT_VARIANT" in
+            unlocked)
+              # Official VaultUnlocked 2.21.0 primary JAR with published SHA-512.
+              VAULT_META="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" \
+                'https://api.modrinth.com/v2/project/vaultunlocked/version')"
+              VAULT_FILE="$(jq -cer 'first(.[] | select(.version_number == "2.21.0")
+                | .files[] | select(.primary == true))' <<< "$VAULT_META")"
+              VAULT_URL="$(jq -er '.url' <<< "$VAULT_FILE")"
+              VAULT_SHA="$(jq -er '.hashes.sha512' <<< "$VAULT_FILE")"
+              [[ "$VAULT_SHA" =~ ^[0-9a-f]{128}$ ]]
+              curl --fail --location --retry 3 -H "User-Agent: $UA" "$VAULT_URL" \
+                -o economy-source/plugins/VaultUnlocked.jar
+              printf '%s  %s\n' "$VAULT_SHA" economy-source/plugins/VaultUnlocked.jar \
+                | sha512sum --check
+              ;;
+            classic)
+              # GitHub's official Vault 1.7.3 release has no published digest.
+              # Pin its immutable asset ID and byte count from the MilkBowl
+              # release, record the downloaded SHA-256 in CI receipts.
+              RELEASE="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                'https://api.github.com/repos/MilkBowl/Vault/releases/tags/1.7.3')"
+              test "$(jq -er '.id' <<< "$RELEASE")" = 28685689
+              ASSET="$(jq -cer 'first(.assets[] | select(.id == 22988910
+                and .name == "Vault.jar" and .size == 272259))' <<< "$RELEASE")"
+              URL="$(jq -er '.browser_download_url' <<< "$ASSET")"
+              test "$URL" = 'https://github.com/MilkBowl/Vault/releases/download/1.7.3/Vault.jar'
+              curl --fail --location --retry 3 -H "User-Agent: $UA" "$URL" \
+                -o economy-source/plugins/Vault.jar
+              test "$(stat -c '%s' economy-source/plugins/Vault.jar)" = 272259
+              echo 'Official MilkBowl Vault 1.7.3 source, asset ID 22988910:'
+              sha256sum economy-source/plugins/Vault.jar
+              ;;
+            standalone)
+              # Refuse an external Vault host: the publisher explicitly warns
+              # that xMoney provides Vault itself and cannot share the slot.
+              test "$ECONOMY_PROVIDER" = xmoney
+              test ! -f economy-source/plugins/Vault.jar
+              test ! -f economy-source/plugins/VaultUnlocked.jar
+              echo 'xMoney is the only Vault provider in this isolated server'
+              ;;
+            *) echo "Unknown Vault variant: $VAULT_VARIANT" >&2; exit 1 ;;
+          esac
+          cp smoke-plugin/ODailyQuests-*.jar economy-source/plugins/
+          sha256sum economy-source/paper.jar economy-source/plugins/*.jar \
+            | tee economy-source/input-sha256.txt
+      - name: Resolve official 1.21.11 Bukkit API for test-only probe compilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Paper 1.21.11 ships a launcher JAR, not a javac API. The Paper API
+          # Maven JAR requires separate Kyori Adventure modules. This CI-only
+          # probe uses Bukkit methods only, so compile it against the official
+          # Spigot 1.21.11 API subset; the actual runtime remains official Paper.
+          BASE='https://hub.spigotmc.org/nexus/content/repositories/snapshots/org/spigotmc/spigot-api/1.21.11-R0.1-SNAPSHOT'
+          curl --fail --location --retry 3 "$BASE/maven-metadata.xml" \
+            -o economy-source/bukkit-api-metadata.xml
+          VERSION="$(python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse('economy-source/bukkit-api-metadata.xml').getroot()
+          matches = [node.findtext('value')
+                     for node in root.findall('.//snapshotVersion')
+                     if node.findtext('extension') == 'jar' and node.find('classifier') is None]
+          if matches and matches[-1]:
+              print(matches[-1])
+          else:
+              ts = root.findtext('.//snapshot/timestamp')
+              num = root.findtext('.//snapshot/buildNumber')
+              ver = root.findtext('./version')
+              if not (ts and num and ver and ver.endswith('SNAPSHOT')):
+                  raise SystemExit('Cannot resolve official Spigot 1.21.11 API snapshot')
+              print(ver.replace('SNAPSHOT', ts + '-' + num))
+          PY
+          )"
+          [[ "$VERSION" =~ ^1\.21\.11- ]]
+          URL="$BASE/spigot-api-$VERSION.jar"
+          curl --fail --location --retry 3 "$URL" \
+            -o economy-source/spigot-api.jar
+          SHA="$(curl --fail --silent --show-error --location --retry 3 "$URL.sha1" | awk '{print $1}')"
+          [[ "$SHA" =~ ^[0-9a-fA-F]{40}$ ]]
+          printf '%s  %s\n' "$SHA" economy-source/spigot-api.jar | sha1sum --check
+          unzip -Z1 economy-source/spigot-api.jar | grep -x 'org/bukkit/Bukkit.class'
+          sha256sum economy-source/spigot-api.jar \
+            | tee economy-source/bukkit-api-compile-only-sha256.txt
+      - name: Compile disposable persistent-economy probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          CP="$(find economy-source -type f -name '*.jar' -printf '%p:' | sed 's/:$//')"
+          mkdir -p persistent-economy-probe-classes
+          javac --release 21 -cp "$CP" -d persistent-economy-probe-classes \
+            ci/PersistentEconomyProbe.java
+          cp ci/persistent-economy-probe-plugin.yml persistent-economy-probe-classes/plugin.yml
+          jar --create --file persistent-economy-probe.jar \
+            -C persistent-economy-probe-classes .
+      - name: Real provider money debit, late CMI-style service, payout and restart
+        run: python3 ci/persistent_economy.py economy-source persistent-economy persistent-economy-probe.jar "${{ matrix.vault }}" "${{ matrix.provider }}"
+      - name: Upload real-economy receipts and logs (no accounts or third-party binaries)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: persistent-economy-${{ matrix.provider }}-${{ matrix.vault }}-paper-1.21.11
+          path: |
+            economy-source/input-sha256.txt
+            economy-source/bukkit-api-compile-only-sha256.txt
+            persistent-economy/receipt.json
+            persistent-economy/initial-server.console.log
+            persistent-economy/restart-server.console.log
+            persistent-economy/clients/initial-client.console.log
+            persistent-economy/clients/restart-client.console.log
           if-no-files-found: warn

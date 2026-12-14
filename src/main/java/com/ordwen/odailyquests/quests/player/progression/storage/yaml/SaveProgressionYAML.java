@@ -1,18 +1,18 @@
 package com.ordwen.odailyquests.quests.player.progression.storage.yaml;
 
-import com.ordwen.odailyquests.ODailyQuests;
 import com.ordwen.odailyquests.configuration.essentials.Logs;
 import com.ordwen.odailyquests.files.implementations.ProgressionFile;
-import com.ordwen.odailyquests.quests.types.AbstractQuest;
-import com.ordwen.odailyquests.quests.player.PlayerQuests;
-import com.ordwen.odailyquests.quests.player.progression.Progression;
+import com.ordwen.odailyquests.quests.player.progression.storage.ProgressionSnapshot;
+import com.ordwen.odailyquests.tools.AtomicYamlStore;
 import com.ordwen.odailyquests.tools.PluginLogger;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.IOException;
 import java.util.Map;
 
+/** Writes immutable progression snapshots, never mutable live player quest maps. */
 public class SaveProgressionYAML {
 
     private final ProgressionFile progressionFile;
@@ -21,62 +21,48 @@ public class SaveProgressionYAML {
         this.progressionFile = progressionFile;
     }
 
-    public void saveProgression(String playerName, String playerUuid, PlayerQuests playerQuests, boolean isServerStopping) {
-        if (isServerStopping) updateFile(playerName, playerUuid, playerQuests);
-        else ODailyQuests.morePaperLib.scheduling().asyncScheduler().run(() -> updateFile(playerName, playerUuid, playerQuests));
+    /** Invoked by DatabaseManager's ordered progression IO queue. */
+    public void saveProgression(ProgressionSnapshot data) {
+        synchronized (progressionFile) {
+            final FileConfiguration config = progressionFile.getConfig();
+            if (!(config instanceof YamlConfiguration yaml)) {
+                throw new IllegalStateException("Progression config is not a YAML file");
+            }
+            writeSnapshot(config, data);
+            try {
+                AtomicYamlStore.save(yaml, progressionFile.getFile());
+                if (Logs.isEnabled()) PluginLogger.info(data.playerName() + "'s data saved.");
+            } catch (IOException error) {
+                PluginLogger.error("Unable to save player " + data.playerName() + " progression: " + error);
+                throw new IllegalStateException("Unable to save progression.yml", error);
+            }
+        }
     }
 
-    private void updateFile(String playerName, String playerUuid, PlayerQuests playerQuests) {
-        final FileConfiguration config = progressionFile.getConfig();
-
-        config.set(playerUuid, null);
-
-        final long timestamp = playerQuests.getTimestamp();
-        final int achievedQuests = playerQuests.getAchievedQuests();
-        final int totalAchievedQuests = playerQuests.getTotalAchievedQuests();
-        final int recentRerolls = playerQuests.getRecentlyRolled();
-
-        final Map<AbstractQuest, Progression> quests = playerQuests.getQuests();
-
-        config.set(playerUuid + ".timestamp", timestamp);
-        config.set(playerUuid + ".achievedQuests", achievedQuests);
-        config.set(playerUuid + ".totalAchievedQuests", totalAchievedQuests);
-        config.set(playerUuid + ".recentRerolls", recentRerolls);
+    /** Package-private, pure-in-memory writer for YAML round-trip regression tests. */
+    static void writeSnapshot(FileConfiguration config, ProgressionSnapshot data) {
+        final String uuid = data.playerUuid();
+        config.set(uuid, null);
+        config.set(uuid + ".timestamp", data.timestamp());
+        config.set(uuid + ".achievedQuests", data.achievedQuests());
+        config.set(uuid + ".totalAchievedQuests", data.totalAchievedQuests());
+        config.set(uuid + ".recentRerolls", data.recentRerolls());
 
         int index = 1;
-        for (Map.Entry<AbstractQuest, Progression> entry : quests.entrySet()) {
-            final AbstractQuest quest = entry.getKey();
-            final Progression progression = entry.getValue();
-
-            final ConfigurationSection questSection = config.createSection(playerUuid + ".quests." + index);
-            questSection.set("index", quest.getQuestIndex());
-            questSection.set("category", quest.getCategoryName());
-            questSection.set("progression", progression.getAdvancement());
-            questSection.set("requiredAmount", progression.getRequiredAmount());
-            questSection.set("rewardAmount", progression.getRewardAmount());
-            questSection.set("selectedRequired", progression.getSelectedRequiredIndex());
-            questSection.set("isAchieved", progression.isAchieved());
-
-            index++;
+        for (ProgressionSnapshot.QuestRow row : data.quests()) {
+            final ConfigurationSection quest = config.createSection(uuid + ".quests." + index++);
+            quest.set("index", row.questIndex());
+            quest.set("category", row.category());
+            quest.set("progression", row.advancement());
+            quest.set("requiredAmount", row.requiredAmount());
+            quest.set("rewardAmount", row.rewardAmount());
+            quest.set("selectedRequired", row.selectedRequiredIndex());
+            quest.set("isAchieved", row.achieved());
         }
 
-        final ConfigurationSection statsSection = config.createSection(playerUuid + ".totalAchievedQuestsByCategory");
-        for (Map.Entry<String, Integer> entry : playerQuests.getTotalAchievedQuestsByCategory().entrySet()) {
-            final String category = entry.getKey();
-            final int amount = entry.getValue();
-            statsSection.set(category, amount);
-        }
-
-        if (Logs.isEnabled()) {
-            PluginLogger.info(playerName + "'s data saved.");
-        }
-
-        try {
-            config.save(progressionFile.getFile());
-        } catch (IOException e) {
-            PluginLogger.error("An error happened on the save of the progression file.");
-            PluginLogger.error("If the problem persists, contact the developer.");
-            PluginLogger.error(e.getMessage());
+        final ConfigurationSection stats = config.createSection(uuid + ".totalAchievedQuestsByCategory");
+        for (Map.Entry<String, Integer> entry : data.totalAchievedByCategory().entrySet()) {
+            stats.set(entry.getKey(), entry.getValue());
         }
     }
 }

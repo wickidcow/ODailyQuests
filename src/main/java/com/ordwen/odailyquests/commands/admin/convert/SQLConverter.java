@@ -3,6 +3,7 @@ package com.ordwen.odailyquests.commands.admin.convert;
 import com.ordwen.odailyquests.quests.player.PlayerQuests;
 import com.ordwen.odailyquests.quests.player.progression.Progression;
 import com.ordwen.odailyquests.quests.player.progression.QuestLoaderUtils;
+import com.ordwen.odailyquests.quests.player.progression.storage.ProgressionSnapshot;
 import com.ordwen.odailyquests.quests.player.progression.storage.sql.SQLManager;
 import com.ordwen.odailyquests.quests.types.AbstractQuest;
 import com.ordwen.odailyquests.tools.PluginLogger;
@@ -34,12 +35,12 @@ public abstract class SQLConverter {
             );
             if (playerSection == null) return;
 
-            final long timestamp = playerSection.getLong(".timestamp");
-            final int achievedQuests = playerSection.getInt(".achievedQuests");
-            final int totalAchievedQuests = playerSection.getInt(".totalAchievedQuests");
+            final long timestamp = playerSection.getLong("timestamp");
+            final int achievedQuests = playerSection.getInt("achievedQuests");
+            final int totalAchievedQuests = playerSection.getInt("totalAchievedQuests");
 
             final ConfigurationSection questsSection = getRequiredSection(
-                    playerSection, ".quests", "SQLConverter - Missing quests section for " + playerUuid
+                    playerSection, "quests", "SQLConverter - Missing quests section for " + playerUuid
             );
             if (questsSection == null) return;
 
@@ -48,7 +49,8 @@ public abstract class SQLConverter {
 
             final PlayerQuests playerQuests = buildPlayerQuests(timestamp, achievedQuests, totalAchievedQuests, quests);
 
-            sqlManager.getSaveProgressionSQL().saveProgression(playerUuid, playerUuid, playerQuests, true);
+            sqlManager.getSaveProgressionSQL().saveProgression(
+                    ProgressionSnapshot.capture(playerUuid, playerUuid, playerQuests));
         }
     }
 
@@ -70,8 +72,8 @@ public abstract class SQLConverter {
 
             final Progression progression = loadProgression(progressionSection);
 
-            final int questIndex = progressionSection.getInt(".index");
-            final String categoryName = progressionSection.getString(".category");
+            final int questIndex = progressionSection.getInt("index");
+            final String categoryName = progressionSection.getString("category");
 
             final AbstractQuest quest = QuestLoaderUtils.findQuest(
                     playerUuid,
@@ -99,12 +101,12 @@ public abstract class SQLConverter {
      * @return the built {@link Progression}, or null if a critical error occurred
      */
     private Progression loadProgression(ConfigurationSection progressionSection) {
-        final int advancement = progressionSection.getInt(".progression");
-        final int requiredAmount = progressionSection.getInt(".requiredAmount");
-        final boolean isAchieved = progressionSection.getBoolean(".isAchieved");
+        final int advancement = progressionSection.getInt("progression");
+        final int requiredAmount = progressionSection.getInt("requiredAmount");
+        final boolean isAchieved = progressionSection.getBoolean("isAchieved");
 
-        final Double rewardAmount = progressionSection.isSet(".rewardAmount")
-                ? progressionSection.getDouble(".rewardAmount")
+        final Double rewardAmount = progressionSection.isSet("rewardAmount")
+                ? progressionSection.getDouble("rewardAmount")
                 : null;
 
         final double resolvedRewardAmount = rewardAmount != null ? rewardAmount : 0.0D;

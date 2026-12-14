@@ -17,6 +17,7 @@ import com.ordwen.odailyquests.quests.types.AbstractQuest;
 import com.ordwen.odailyquests.tools.PluginLogger;
 import org.bukkit.entity.Player;
 
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -100,64 +101,115 @@ public class PlayerQuests {
         }
     }
 
-    public synchronized boolean rerollQuest(int index, Player player, boolean bypassMax) {
+    /**
+     * The reroll plan is selected before a Vault withdrawal. An unavailable
+     * quest replacement must not charge a player and attempt a risky refund.
+     *
+     * A snapshot of the ordered assignment prevents a synchronous economy
+     * callback, new quest period, chain or separate reroll from redirecting
+     * the paid action to a different set of quests.
+     */
+    public static final class PreparedReroll {
+        private final PlayerQuests owner;
+        private final List<Map.Entry<AbstractQuest, Progression>> before;
+        private final LinkedHashMap<AbstractQuest, Progression> after;
+        private final AbstractQuest replacedQuest;
+        private final boolean all;
+
+        private PreparedReroll(PlayerQuests owner,
+                               List<Map.Entry<AbstractQuest, Progression>> before,
+                               LinkedHashMap<AbstractQuest, Progression> after,
+                               AbstractQuest replacedQuest, boolean all) {
+            this.owner = owner;
+            this.before = List.copyOf(before);
+            this.after = new LinkedHashMap<>(after);
+            this.replacedQuest = replacedQuest;
+            this.all = all;
+        }
+    }
+
+    /** Immutable entry references: normal progress can change without changing assignment. */
+    static List<Map.Entry<AbstractQuest, Progression>> snapshotAssignments(
+            Map<AbstractQuest, Progression> assignments) {
+        if (assignments == null || assignments.isEmpty()) return List.of();
+        final List<Map.Entry<AbstractQuest, Progression>> snapshot = new ArrayList<>();
+        assignments.forEach((quest, progression) ->
+                snapshot.add(new AbstractMap.SimpleImmutableEntry<>(quest, progression)));
+        return List.copyOf(snapshot);
+    }
+
+    static boolean assignmentsMatch(Map<AbstractQuest, Progression> current,
+                                    List<Map.Entry<AbstractQuest, Progression>> before) {
+        if (current == null || before == null || current.size() != before.size()) return false;
+        final var iterator = current.entrySet().iterator();
+        for (Map.Entry<AbstractQuest, Progression> expected : before) {
+            if (!iterator.hasNext()) return false;
+            final var actual = iterator.next();
+            if (actual.getKey() != expected.getKey()
+                    || actual.getValue() != expected.getValue()) return false;
+        }
+        return !iterator.hasNext();
+    }
+
+    /**
+     * Select an actually DIFFERENT quest before charging. All assigned quests,
+     * including the slot being rerolled, must be excluded from the random pool.
+     */
+    public synchronized PreparedReroll prepareSingleReroll(
+            int index, Player player, boolean bypassMax) {
         final List<AbstractQuest> ordered = new ArrayList<>(quests.keySet());
-        if (index < 0 || index >= ordered.size()) return false;
+        if (index < 0 || index >= ordered.size()) return null;
 
         final AbstractQuest oldQuest = ordered.get(index);
         final Progression oldProgression = quests.get(oldQuest);
-        if (!isRerollAllowedProgression(oldProgression, player)) return false;
-        if (!bypassMax && !isRerollAllowedMaximum(player)) return false;
+        if (!isRerollAllowedProgression(oldProgression, player)) return null;
+        if (!bypassMax && !isRerollAllowedMaximum(player)) return null;
 
         final String categoryName = oldQuest.getCategoryName();
         final Category category = CategoriesLoader.getCategoryByName(categoryName);
         if (category == null) {
             PluginLogger.error("An error occurred while rerolling a quest. The category is null.");
-            return false;
+            return null;
         }
 
-        final Set<AbstractQuest> currentWithoutOld = new HashSet<>(quests.keySet());
-        currentWithoutOld.remove(oldQuest);
+        // Prior code removed oldQuest from this exclusion set, so a paid
+        // reroll could silently redraw the exact same quest.
+        final Set<AbstractQuest> excluded = new HashSet<>(quests.keySet());
         final long selectionStarted = System.nanoTime();
-        final AbstractQuest replacement = QuestsManager.getRandomQuestForPlayer(currentWithoutOld, category, player);
+        final AbstractQuest replacement = QuestsManager.getRandomQuestForPlayer(excluded, category, player);
         Debugger.write("PlayerQuests: reroll selection for " + player.getName() + " in category " + categoryName
                 + " completed in " + ((System.nanoTime() - selectionStarted) / 1_000_000.0D) + " ms.");
         if (replacement == null) {
             final String msg = QuestsMessages.NO_AVAILABLE_QUESTS_IN_CATEGORY.toString();
             if (msg != null) player.sendMessage(msg.replace("%category%", categoryName));
-            return false;
+            return null;
         }
 
-        replaceAtIndex(index, replacement);
-        if (!bypassMax) recentRerolls++;
-
-        if (oldProgression != null && oldProgression.isAchieved()) {
-            decrementCurrentAchievement(categoryName);
+        final LinkedHashMap<AbstractQuest, Progression> updated = new LinkedHashMap<>();
+        for (int i = 0; i < ordered.size(); i++) {
+            final AbstractQuest quest = ordered.get(i);
+            if (i == index) updated.put(replacement, QuestsManager.createFreshProgression(replacement));
+            else updated.put(quest, quests.get(quest));
         }
-        return true;
+        return new PreparedReroll(this, snapshotAssignments(quests), updated, oldQuest, false);
     }
 
     /**
-     * Replaces every currently assigned quest as one atomic reroll action. All replacements are
-     * selected before the player's quest map is changed, so a missing replacement never leaves
-     * the player with a partially rerolled daily set. One successful reroll-all consumes one
-     * daily reroll, not one reroll per quest.
-     *
-     * <p>Eligibility is evaluated once per category and then reused for every replacement from
-     * that category. This avoids repeating permission and PlaceholderAPI checks for every slot.</p>
+     * Select the entire new set atomically before payment. A missing candidate
+     * leaves the current quests and wallet unchanged, with no refund needed.
      */
-    public synchronized boolean rerollAll(Player player, boolean bypassMax) {
-        if (quests.isEmpty()) return false;
-        if (!bypassMax && !isRerollAllowedMaximum(player)) return false;
+    public synchronized PreparedReroll prepareAllReroll(Player player, boolean bypassMax) {
+        if (quests.isEmpty()) return null;
+        if (!bypassMax && !isRerollAllowedMaximum(player)) return null;
 
         final List<AbstractQuest> ordered = new ArrayList<>(quests.keySet());
         if (RerollNotAchieved.isRerollIfNotAchieved()) {
             for (AbstractQuest quest : ordered) {
-                if (!isRerollAllowedProgression(quests.get(quest), player)) return false;
+                if (!isRerollAllowedProgression(quests.get(quest), player)) return null;
             }
         }
 
-        final Set<AbstractQuest> currentAssignments = new HashSet<>(quests.keySet());
+        final Set<AbstractQuest> excluded = new HashSet<>(quests.keySet());
         final Map<String, List<AbstractQuest>> candidatesByCategory = new HashMap<>();
         final List<AbstractQuest> replacements = new ArrayList<>(ordered.size());
         final long selectionStarted = System.nanoTime();
@@ -167,12 +219,12 @@ public class PlayerQuests {
             final Category category = CategoriesLoader.getCategoryByName(categoryName);
             if (category == null) {
                 PluginLogger.error("An error occurred while rerolling all quests. Category " + categoryName + " is null.");
-                return false;
+                return null;
             }
 
             List<AbstractQuest> candidates = candidatesByCategory.get(categoryName);
             if (candidates == null) {
-                candidates = QuestsManager.getEligibleQuestsForPlayer(currentAssignments, category, player);
+                candidates = QuestsManager.getEligibleQuestsForPlayer(excluded, category, player);
                 candidatesByCategory.put(categoryName, candidates);
             }
 
@@ -180,9 +232,8 @@ public class PlayerQuests {
             if (replacement == null) {
                 final String msg = QuestsMessages.NO_AVAILABLE_QUESTS_IN_CATEGORY.toString();
                 if (msg != null) player.sendMessage(msg.replace("%category%", categoryName));
-                return false;
+                return null;
             }
-
             replacements.add(replacement);
             candidates.remove(replacement);
         }
@@ -192,15 +243,57 @@ public class PlayerQuests {
                 + ((System.nanoTime() - selectionStarted) / 1_000_000.0D) + " ms.");
 
         final LinkedHashMap<AbstractQuest, Progression> updated = new LinkedHashMap<>();
-        for (AbstractQuest replacement : replacements) {
-            updated.put(replacement, QuestsManager.createFreshProgression(replacement));
+        for (AbstractQuest quest : replacements) {
+            updated.put(quest, QuestsManager.createFreshProgression(quest));
         }
-        quests.clear();
-        quests.putAll(updated);
-        achievedQuests = 0;
-        achievedQuestsByCategory.clear();
+        return new PreparedReroll(this, snapshotAssignments(quests), updated, null, true);
+    }
+
+    /**
+     * Apply only the selected plan to the SAME assignments. If an economy
+     * callback changed the quest set after payment, the caller must invoke
+     * its existing checked refund path rather than applying stale changes.
+     */
+    public synchronized boolean applyPreparedReroll(
+            PreparedReroll plan, Player player, boolean bypassMax) {
+        if (plan == null || plan.owner != this || !assignmentsMatch(quests, plan.before)) return false;
+        if (!bypassMax && !isRerollAllowedMaximum(player)) return false;
+
+        if (plan.all) {
+            if (RerollNotAchieved.isRerollIfNotAchieved()) {
+                for (Progression progression : quests.values()) {
+                    if (!isRerollAllowedProgression(progression, player)) return false;
+                }
+            }
+            quests.clear();
+            quests.putAll(plan.after);
+            achievedQuests = 0;
+            achievedQuestsByCategory.clear();
+        } else {
+            if (plan.replacedQuest == null) return false;
+            final Progression old = quests.get(plan.replacedQuest);
+            if (old == null || !isRerollAllowedProgression(old, player)
+                    || plan.after.size() != quests.size()) return false;
+            quests.clear();
+            quests.putAll(plan.after);
+            if (old.isAchieved()) {
+                decrementCurrentAchievement(plan.replacedQuest.getCategoryName());
+            }
+        }
         if (!bypassMax) recentRerolls++;
         return true;
+    }
+
+    /** Retained for integrations calling the former all-in-one reroll method. */
+    public synchronized boolean rerollQuest(int index, Player player, boolean bypassMax) {
+        final PreparedReroll plan = prepareSingleReroll(index, player, bypassMax);
+        return plan != null && applyPreparedReroll(plan, player, bypassMax);
+    }
+
+    /** One successful reroll-all action consumes one daily reroll, not one per quest. */
+    public synchronized boolean rerollAll(Player player, boolean bypassMax) {
+        final PreparedReroll plan = prepareAllReroll(player, bypassMax);
+        return plan != null && applyPreparedReroll(plan, player, bypassMax);
     }
 
     private boolean isRerollAllowedProgression(Progression progression, Player player) {

@@ -69,6 +69,15 @@ public class Progression {
     }
 
     /**
+     * Undo a provisional completion only when a synchronous quest MONEY
+     * reward was explicitly rejected. The quest remains available to claim
+     * when the Vault provider is healthy again.
+     */
+    public void rollbackRejectedAchievement() {
+        this.isAchieved = false;
+    }
+
+    /**
      * Get required amount of quest.
      *
      * @return required amount.

@@ -1,0 +1,11 @@
+name: ODQFoliaRegionProbe
+version: '1.0.0'
+main: com.ordwen.odailyquests.probe.FoliaRegionProbe
+api-version: '1.21.11'
+folia-supported: true
+depend: [Vault, ODailyQuests]
+commands:
+  odqprobereward:
+    description: Disposable Folia claim reward counter
+  odqprobecraft:
+    description: Disposable real-survival-crafting command reward counter

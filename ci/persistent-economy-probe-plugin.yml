@@ -1,0 +1,9 @@
+name: ODQPersistentEconomyProbe
+version: "1.0"
+main: com.ordwen.odailyquests.probe.PersistentEconomyProbe
+api-version: "1.21.11"
+# Vault is a required *API name*: xMoney declares it provides Vault.
+# In standalone xMoney tests NO Vault or VaultUnlocked JAR is present.
+# Economy plugins are alternatives, so none is individually mandatory.
+depend: [ODailyQuests, Vault]
+softdepend: [Essentials, openeco, XConomy, xMoney]

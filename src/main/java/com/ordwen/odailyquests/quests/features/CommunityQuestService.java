@@ -2,10 +2,13 @@ package com.ordwen.odailyquests.quests.features;
 
 import com.ordwen.odailyquests.ODailyQuests;
 import com.ordwen.odailyquests.quests.types.AbstractQuest;
+import com.ordwen.odailyquests.tools.AtomicYamlStore;
+import com.ordwen.odailyquests.tools.MainConfigCache;
 import com.ordwen.odailyquests.tools.PluginLogger;
 import com.ordwen.odailyquests.tools.RenewSchedule;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 
@@ -18,6 +21,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /** Optional server-wide daily/weekly completion goals. */
 public final class CommunityQuestService {
@@ -37,8 +41,8 @@ public final class CommunityQuestService {
         return new File(ODailyQuests.INSTANCE.getDataFolder(), "community-progress.yml");
     }
 
-    private static YamlConfiguration config() {
-        return YamlConfiguration.loadConfiguration(new File(ODailyQuests.INSTANCE.getDataFolder(), "config.yml"));
+    private static FileConfiguration config() {
+        return MainConfigCache.get();
     }
 
     private static synchronized void ensureLoaded() {
@@ -58,7 +62,7 @@ public final class CommunityQuestService {
     }
 
     public static synchronized void onQuestCompleted(Player player, AbstractQuest quest) {
-        YamlConfiguration cfg = config();
+        FileConfiguration cfg = config();
         if (!cfg.getBoolean("community_quests.enabled", false)) return;
         ConfigurationSection goals = cfg.getConfigurationSection("community_quests.goals");
         if (goals == null) return;
@@ -132,10 +136,23 @@ public final class CommunityQuestService {
                 yaml.set(base + ".completed", entry.getValue().completed());
             }
             try {
-                yaml.save(stateFile());
+                AtomicYamlStore.save(yaml, stateFile());
             } catch (IOException exception) {
                 PluginLogger.error("Unable to save community-progress.yml: " + exception.getMessage());
             }
         });
+    }
+    /** Drain pending writes before stopping the plugin and releasing its classloader. */
+    public static void flushOnShutdown() {
+        if (loaded && !IO.isShutdown()) saveAsync();
+        IO.shutdown();
+        try {
+            if (!IO.awaitTermination(10, TimeUnit.SECONDS)) {
+                PluginLogger.warn("Community progress persistence did not finish before shutdown timeout.");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            PluginLogger.warn("Interrupted while flushing community progress.");
+        }
     }
 }

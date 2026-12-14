@@ -100,7 +100,9 @@ with server_path.open("wb") as sout, client_path.open("wb") as cout:
         client = subprocess.Popen(["node", str(CLIENT / "client.js"), str(port)], cwd=CLIENT,
                                   stdin=subprocess.PIPE, stdout=cout, stderr=subprocess.STDOUT)
         wait(client, client_path, "ODQ_WIRE_LOGIN 1.21.11", 90, server_path)
-        wait(server, server_path, "ODQ_CRATE_PASS all native pipeline progression cases", 120)
+        # Match the stable marker prefix, not its human-readable explanatory suffix.
+        # The receipt checks ODQ_CRATE_COMPLETION_PASS separately before accepting the run.
+        wait(server, server_path, "ODQ_CRATE_PASS", 120)
         client.stdin.write(b"quit\n")
         client.stdin.flush()
         require(client.wait(timeout=30) == 0, "Wire client failed")
@@ -120,7 +122,7 @@ s, c = log(server_path), log(client_path)
 for name, progress in CASES.items():
     require(s.count(f"ODQ_CRATE_CASE {name} PASS advancement={progress} ") == 1,
             "Missing/duplicate case: " + name)
-for marker in ("ODQ_CRATE_JOIN ", "ODQ_CRATE_QUIT", "ODQ_CRATE_PASS"):
+for marker in ("ODQ_CRATE_JOIN ", "ODQ_CRATE_QUIT", "ODQ_CRATE_PASS", "ODQ_CRATE_COMPLETION_PASS"):
     require(s.count(marker) == 1, "Missing/duplicate marker " + marker)
 require(c.count("ODQ_WIRE_LOGIN 1.21.11") == 1 and c.count("ODQ_WIRE_QUIT") == 1, "Missing wire lifecycle")
 require("ODQ_CRATE_FAIL" not in s and "ExcellentCrates v7 quest hook failed" not in s
@@ -132,6 +134,6 @@ require(all(sha(p) == inputs[p.name] for p in [root / "paper.jar", *plugins.glob
     "server": "Paper 26.3", "excellentcrates": "7.3.0", "wire": "1.21.11 via ViaVersion/ViaBackwards 5.12.3",
     "cases": CASES, "inputs_sha256": inputs, "server_log_sha256": sha(server_path),
     "client_log_sha256": sha(client_path), "client_lock_sha256": sha(CLIENT / "package-lock.json"),
-    "scope": "Real connected player, provider-invoked opening pipeline with real rewards and a controlled duplicate-completion processor; no native 26.4 client or GUI click certification."
+    "scope": "Real connected player, provider-invoked opening pipeline, command reward completed once, cancelled and stale quest completions rejected, and a controlled duplicate-completion processor; no native 26.4 client or GUI click certification."
 }, indent=2) + "\n")
 print("PASS: connected-player ExcellentCrates 7.3 native pipeline progression")
