@@ -16,8 +16,11 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.RegisteredServiceProvider;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.util.Locale;
 
 /**
@@ -132,6 +135,7 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
                             == RewardManager.MoneySettlement.SUCCESS,
                     "ODailyQuests MONEY reward was not confirmed by EssentialsX");
             requireAmount(economy, player, 105.5D, "quest money reward");
+            verifyLateProviderSwitchAndRefund(player, economy);
             getLogger().info("ODQ_ECON_PASS initial realProvider=true"
                     + " insufficientRejected=true charged=7.0 payout=12.5 balance=105.5");
         } else {
@@ -140,6 +144,72 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
             require(economy.hasAccount(player), "EssentialsX account was not persisted");
             requireAmount(economy, player, 105.5D, "clean-restart persisted balance");
             getLogger().info("ODQ_ECON_PASS restart realProvider=true persisted=105.5");
+        }
+    }
+
+    /**
+     * Simulates a CMIInjector-style provider registering AFTER ODailyQuests
+     * has enabled. This is NOT the proprietary CMI plugin: we dynamically
+     * register an Economy service that delegates to the real EssentialsX
+     * account, then unregister it between a charge and a refund.
+     *
+     * A refund must NOT credit another economy when the original service
+     * is no longer the active provider. Test-only reconciliation restores
+     * the real persisted EssentialsX balance after verifying this safeguard.
+     */
+    private void verifyLateProviderSwitchAndRefund(Player player, Economy original) {
+        final Economy late = (Economy) Proxy.newProxyInstance(
+                Economy.class.getClassLoader(),
+                new Class<?>[]{Economy.class},
+                (proxy, method, args) -> {
+                    if (method.getDeclaringClass() == Object.class) {
+                        return switch (method.getName()) {
+                            case "equals" -> proxy == args[0];
+                            case "hashCode" -> System.identityHashCode(proxy);
+                            case "toString" -> "ODQ-CMI-style test-only Economy service";
+                            default -> throw new IllegalStateException("Unknown Object method");
+                        };
+                    }
+                    if ("getName".equals(method.getName()) && method.getParameterCount() == 0) {
+                        return "ODQ-CMI-style late-registered service";
+                    }
+                    try {
+                        return method.invoke(original, args);
+                    } catch (InvocationTargetException failure) {
+                        throw failure.getCause();
+                    }
+                });
+
+        Bukkit.getServicesManager().register(Economy.class, late, this, ServicePriority.Highest);
+        boolean unregistered = false;
+        try {
+            require(VaultHook.getEconomy() == late,
+                    "ODailyQuests did not adopt the late registered high-priority Vault economy");
+            final RerollCostService.Payment payment = RerollCostService.tryCharge(player);
+            require(payment != null && payment.charged()
+                            && payment.provider() == late
+                            && Math.abs(payment.amount() - 7.0D) < EPSILON,
+                    "Late provider did not receive and bind the expected 7.0 charge");
+            requireAmount(original, player, 98.5D, "late provider charged original account");
+
+            Bukkit.getServicesManager().unregister(Economy.class, late);
+            unregistered = true;
+            require(VaultHook.getEconomy() == original,
+                    "ODailyQuests retained the unregistered provider instead of original Vault service");
+            RerollCostService.refund(player, payment);
+            requireAmount(original, player, 98.5D,
+                    "cross-economy refund must not credit a different service");
+
+            // A deliberate, visible CI-only administrator reconciliation,
+            // not a silent automatic refund into the newly active provider.
+            requireSuccess(original.depositPlayer(player, 7.0D),
+                    "Reconcile deliberately blocked test-only transaction");
+            requireAmount(original, player, 105.5D, "provider-swap test final balance");
+            getLogger().info("ODQ_ECON_SWITCH_PASS " + phase
+                    + " lateProviderAdopted=true staleProviderRemoved=true"
+                    + " crossProviderRefundBlocked=true reconciled=7.0");
+        } finally {
+            if (!unregistered) Bukkit.getServicesManager().unregister(Economy.class, late);
         }
     }
 

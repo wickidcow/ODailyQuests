@@ -131,6 +131,42 @@ GitHub release lookup returned HTTP 403 from the shared runner IP and now
 uses the workflow's read-only GitHub token **only for api.github.com**.
 These fixture changes await their own CI verification.
 
+## Legacy Vault, VaultUnlocked, CMI and other economy providers
+
+ODailyQuests MONEY and paid-reroll features use only
+`net.milkbowl.vault.economy.Economy`, supported by classic Vault,
+VaultUnlocked and conventional third-party Vault economy providers.
+The plugin now resolves the **current highest-priority enabled service**
+when taking each payment; this handles economies registering after
+startup, e.g. a CMI economy injector. It does not assume that merely
+installing EssentialsX or CMI means their economy is active.
+
+For a paid reroll, the exact provider that withdrew funds is retained
+until any refund. If registration changes, ODailyQuests **does not**
+deposit into the newly active economy; it reports that manual account
+reconciliation is necessary.
+
+| Bridge | Economy | Coverage in isolated 3.0.16 CI |
+| --- | --- | --- |
+| VaultUnlocked 2.21.0 | EssentialsX 2.22.0 | Real account, Vault charges, rewards, restart verified on `bb8f2e2`; provider switching pending new CI |
+| Classic Vault 1.7.3 | EssentialsX 2.22.0 | Official legacy JAR + real account/restart: **new CI pending** |
+| Either Vault API bridge | CMI + CMILib + CMIInjector or CMI Vault build | Standard service contract; synthetic late-provider test **pending**, actual licensed CMI binary **not tested** |
+| Either Vault API bridge | Other economy plugins exposing the standard Vault Economy service | Uses the selected service; each plugin's real data store must be tested separately |
+
+**CMI setup:** Enable `Economy.Enabled: true` in CMI's config
+and install either its Vault-compatible build or CMI Economy Injector;
+restart the test server. CMI's own documentation warns that an injector
+may register after other plugins have enabled, which is why late service
+discovery matters. Install **one** Vault bridge, not both old Vault and
+VaultUnlocked, and avoid having multiple unrelated economy providers
+competing for the active registration.
+
+**Currency scope:** The standard MONEY path uses the **default** Vault
+currency/account. Advanced VaultUnlocked multi-currency APIs and a
+specific non-default currency are not implemented in this release.
+Classic Vault is not declared Folia-compatible simply because the plugin
+can compile against its standard interface.
+
 ## Remaining acceptance limits
 
 The published v3.0.15 plugin descriptor does not supply MySQL Connector/J;

@@ -14,9 +14,19 @@ import java.util.Locale;
 /** Optional reroll charging. Missing configuration means rerolls remain free. */
 public final class RerollCostService {
 
-    public record Payment(boolean charged, String type, double amount) {
+    /**
+     * The exact economy provider that accepted a charge is part of the
+     * transaction receipt. Never refund into whichever *different* plugin
+     * happens to be registered later. The three-argument constructor is kept
+     * for binary compatibility with integrations built against older versions.
+     */
+    public record Payment(boolean charged, String type, double amount, Economy provider) {
+        public Payment(boolean charged, String type, double amount) {
+            this(charged, type, amount, null);
+        }
+
         public static Payment free() {
-            return new Payment(false, "NONE", 0.0D);
+            return new Payment(false, "NONE", 0.0D, null);
         }
     }
 
@@ -44,6 +54,7 @@ public final class RerollCostService {
         }
         if (amount <= 0.0D || type.equals("NONE")) return Payment.free();
 
+        Economy chargedProvider = null;
         switch (type) {
             case "MONEY" -> {
                 final Economy provider = VaultHook.getEconomy();
@@ -63,6 +74,7 @@ public final class RerollCostService {
                         player.sendMessage(ChatColor.RED + "Unable to charge the reroll cost. Please try again.");
                         return null;
                     }
+                    chargedProvider = provider;
                 } catch (RuntimeException failure) {
                     // The provider may have debited before throwing, so do
                     // not auto-charge again or attempt a blind refund.
@@ -89,7 +101,7 @@ public final class RerollCostService {
             }
         }
 
-        return new Payment(true, type, amount);
+        return new Payment(true, type, amount, chargedProvider);
     }
 
     public static void refund(Player player, Payment payment) {
@@ -97,9 +109,17 @@ public final class RerollCostService {
         switch (payment.type()) {
             case "MONEY" -> {
                 final Economy provider = VaultHook.getEconomy();
+                if (payment.provider() == null || payment.provider() != provider) {
+                    PluginLogger.error("REFUND REQUIRES RECONCILIATION for " + player.getName()
+                            + " (" + payment.amount() + "): the original Vault Economy service "
+                            + "is missing or has changed. No new provider was credited.");
+                    player.sendMessage(ChatColor.RED + "Your reroll refund needs administrator review. "
+                            + "The active economy provider changed; no automatic refund was issued.");
+                    return;
+                }
                 try {
-                    final EconomyResponse result = provider == null ? null
-                            : provider.depositPlayer(player, payment.amount());
+                    final EconomyResponse result = payment.provider()
+                            .depositPlayer(player, payment.amount());
                     if (result == null || !result.transactionSuccess()) {
                         PluginLogger.error("REFUND FAILED for " + player.getName()
                                 + " (" + payment.amount() + "): "

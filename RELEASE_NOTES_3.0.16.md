@@ -151,6 +151,26 @@
   with a disposable in-memory economy. New job awaits its own CI.
 - Order ODailyQuests after EssentialsX when installed, so its Vault
   economy service is available during the plugin's startup hook.
+- Keep compatibility with the **classic Vault 1.7.x Economy interface** and
+  **VaultUnlocked 2.21.0** without requiring VaultUnlocked-only classes.
+  Re-resolve the highest-priority registered economy service at transaction
+  time so providers registered late (such as the CMI economy injector)
+  can be adopted without a plugin restart or a stale cached provider.
+- Bind each successful paid MONEY reroll to the exact provider that debited
+  it. If the registered provider changes before a refund, fail closed,
+  notify administrators, and require reconciliation rather than crediting
+  a different economy. The legacy three-argument Payment constructor is
+  preserved for binary compatibility.
+- Add an isolated real EssentialsX 2.22.0 persistence/restart test for
+  **both** official classic Vault 1.7.3 and VaultUnlocked 2.21.0, plus
+  a CI-only CMI-style late-provider registration/unregistration scenario.
+  This checks the standard Vault service lifecycle; it is NOT a claim
+  that the separately licensed CMI plugin was run in CI.
+- Extend optional startup ordering for CMI, CMILib, CMIInjector and
+  VaultUnlocked. Select exactly one Vault bridge and a single intended
+  economy provider. VaultUnlocked-only multi-currency account selection
+  is out of scope for the standard MONEY reward path, which uses the
+  provider's default Vault currency.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

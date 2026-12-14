@@ -397,9 +397,13 @@ jobs:
 
   persistent-economy-smoke:
     needs: build
-    name: Paper 1.21.11 / real persisted EssentialsX Vault economy
+    name: Paper 1.21.11 / EssentialsX + ${{ matrix.vault }} Vault economy
     runs-on: ubuntu-latest
     timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        vault: [unlocked, classic]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-java@v5
@@ -416,8 +420,11 @@ jobs:
         with:
           name: smoke-plugin
           path: smoke-plugin
-      - name: Download and verify official Paper, VaultUnlocked, EssentialsX
+      - name: Download and verify official Paper, selected Vault, EssentialsX
         shell: bash
+        env:
+          VAULT_VARIANT: ${{ matrix.vault }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p economy-source/plugins
@@ -440,19 +447,43 @@ jobs:
           echo 'bda4685105977fca2e209820a9f0ad24275bd103390a03236f38e59bfdac58e6  economy-source/plugins/EssentialsX.jar' \
             | sha256sum --check
 
-          # VaultUnlocked 2.21.0 is the official server plugin. The economy
-          # service is registered by EssentialsX, NOT by a CI-only memory provider.
-          VAULT_META="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" \
-            'https://api.modrinth.com/v2/project/vaultunlocked/version')"
-          VAULT_FILE="$(jq -cer 'first(.[] | select(.version_number == "2.21.0")
-            | .files[] | select(.primary == true))' <<< "$VAULT_META")"
-          VAULT_URL="$(jq -er '.url' <<< "$VAULT_FILE")"
-          VAULT_SHA="$(jq -er '.hashes.sha512' <<< "$VAULT_FILE")"
-          [[ "$VAULT_SHA" =~ ^[0-9a-f]{128}$ ]]
-          curl --fail --location --retry 3 -H "User-Agent: $UA" "$VAULT_URL" \
-            -o economy-source/plugins/VaultUnlocked.jar
-          printf '%s  %s\n' "$VAULT_SHA" economy-source/plugins/VaultUnlocked.jar \
-            | sha512sum --check
+          # Both variants register the legacy Vault Economy interface.
+          # Never place both plugin JARs in the same test server.
+          case "$VAULT_VARIANT" in
+            unlocked)
+              # Official VaultUnlocked 2.21.0 primary JAR with published SHA-512.
+              VAULT_META="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" \
+                'https://api.modrinth.com/v2/project/vaultunlocked/version')"
+              VAULT_FILE="$(jq -cer 'first(.[] | select(.version_number == "2.21.0")
+                | .files[] | select(.primary == true))' <<< "$VAULT_META")"
+              VAULT_URL="$(jq -er '.url' <<< "$VAULT_FILE")"
+              VAULT_SHA="$(jq -er '.hashes.sha512' <<< "$VAULT_FILE")"
+              [[ "$VAULT_SHA" =~ ^[0-9a-f]{128}$ ]]
+              curl --fail --location --retry 3 -H "User-Agent: $UA" "$VAULT_URL" \
+                -o economy-source/plugins/VaultUnlocked.jar
+              printf '%s  %s\n' "$VAULT_SHA" economy-source/plugins/VaultUnlocked.jar \
+                | sha512sum --check
+              ;;
+            classic)
+              # GitHub's official Vault 1.7.3 release has no published digest.
+              # Pin its immutable asset ID and byte count from the MilkBowl
+              # release, record the downloaded SHA-256 in CI receipts.
+              RELEASE="$(curl --fail --silent --show-error --retry 3 -H "User-Agent: $UA" \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                'https://api.github.com/repos/MilkBowl/Vault/releases/tags/1.7.3')"
+              test "$(jq -er '.id' <<< "$RELEASE")" = 28685689
+              ASSET="$(jq -cer 'first(.assets[] | select(.id == 22988910
+                and .name == "Vault.jar" and .size == 272259))' <<< "$RELEASE")"
+              URL="$(jq -er '.browser_download_url' <<< "$ASSET")"
+              test "$URL" = 'https://github.com/MilkBowl/Vault/releases/download/1.7.3/Vault.jar'
+              curl --fail --location --retry 3 -H "User-Agent: $UA" "$URL" \
+                -o economy-source/plugins/Vault.jar
+              test "$(stat -c '%s' economy-source/plugins/Vault.jar)" = 272259
+              echo 'Official MilkBowl Vault 1.7.3 source, asset ID 22988910:'
+              sha256sum economy-source/plugins/Vault.jar
+              ;;
+            *) echo "Unknown Vault variant: $VAULT_VARIANT" >&2; exit 1 ;;
+          esac
           cp smoke-plugin/ODailyQuests-*.jar economy-source/plugins/
           sha256sum economy-source/paper.jar economy-source/plugins/*.jar \
             | tee economy-source/input-sha256.txt
@@ -505,13 +536,13 @@ jobs:
           cp ci/persistent-economy-probe-plugin.yml persistent-economy-probe-classes/plugin.yml
           jar --create --file persistent-economy-probe.jar \
             -C persistent-economy-probe-classes .
-      - name: Real provider money debit, payout and persisted restart
-        run: python3 ci/persistent_economy.py economy-source persistent-economy persistent-economy-probe.jar
+      - name: Real provider money debit, late CMI-style service, payout and restart
+        run: python3 ci/persistent_economy.py economy-source persistent-economy persistent-economy-probe.jar "${{ matrix.vault }}"
       - name: Upload real-economy receipts and logs (no accounts or third-party binaries)
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: persistent-economy-paper-1.21.11
+          name: persistent-economy-${{ matrix.vault }}-paper-1.21.11
           path: |
             economy-source/input-sha256.txt
             economy-source/bukkit-api-compile-only-sha256.txt

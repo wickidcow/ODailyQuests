@@ -17,6 +17,10 @@ import uuid
 source = pathlib.Path(sys.argv[1]).resolve()
 root = pathlib.Path(sys.argv[2]).resolve()
 probe = pathlib.Path(sys.argv[3]).resolve()
+vault_variant = sys.argv[4] if len(sys.argv) > 4 else "unlocked"
+if vault_variant not in ("unlocked", "classic"):
+    raise ValueError("Vault variant must be unlocked or classic")
+vault_jar = "VaultUnlocked.jar" if vault_variant == "unlocked" else "Vault.jar"
 client_dir = pathlib.Path(__file__).resolve().parent / "connected-client"
 player_name = "ODQEcoProbe"
 output_logs = {}
@@ -72,8 +76,10 @@ for jar in (source / "plugins").glob("*.jar"):
 require(len(list(plugins.glob("ODailyQuests-*.jar"))) == 1,
         "Expected exactly one 3.0.16 candidate")
 require((plugins / "EssentialsX.jar").is_file()
-        and (plugins / "VaultUnlocked.jar").is_file(),
-        "Real economy dependencies are missing")
+        and (plugins / vault_jar).is_file(),
+        "Real EssentialsX / " + vault_variant + " Vault dependencies are missing")
+require(sum(p.is_file() for p in (plugins / "VaultUnlocked.jar", plugins / "Vault.jar")) == 1,
+        "Do not load classic Vault and VaultUnlocked together")
 shutil.copyfile(probe, plugins / "ODQPersistentEconomyProbe.jar")
 
 config = plugins / "ODailyQuests" / "config.yml"
@@ -170,6 +176,8 @@ require("insufficientRejected=true charged=7.0 payout=12.5 balance=105.5"
         in read(output_logs["initial"][0]), "Initial real economy amounts incorrect")
 require("persisted=105.5" in read(output_logs["restart"][0]),
         "Restart did not recover balance from third-party account file")
+require(read(output_logs["initial"][0]).count("ODQ_ECON_SWITCH_PASS initial") == 1,
+        "Late CMI-style provider adoption or cross-economy refund guard was not verified")
 require(all(digest(root / filename) == expected
             if filename == "paper.jar" else digest(plugins / filename) == expected
             for filename, expected in inputs.items()),
@@ -180,7 +188,9 @@ require(all(digest(root / filename) == expected
     "source": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
     "server": "Paper 1.21.11 (official stable build)",
     "economy": "Official EssentialsX 2.22.0, persisted default userdata",
-    "vault": "Official VaultUnlocked 2.21.0",
+    "vault": ("Official VaultUnlocked 2.21.0"
+              if vault_variant == "unlocked" else "Official classic Vault 1.7.3"),
+    "variant": vault_variant,
     "wire": "real 1.21.11 offline/whitelisted loopback client",
     "phases": ["initial", "restart"],
     "checks": [
@@ -189,6 +199,9 @@ require(all(digest(root / filename) == expected
         "ODailyQuests paid MONEY reroll debits 7.0",
         "ODailyQuests MONEY quest payout deposits 12.5",
         "initial final balance 105.5",
+        "late CMI-style provider registration adopted through Vault services",
+        "charged provider identity retained through service change",
+        "cross-provider automatic refund blocked; fixture reconciled deliberately",
         "clean shutdown writes third-party economy account to disk",
         "restarted server reads same persisted balance of 105.5",
     ],
@@ -199,4 +212,5 @@ require(all(digest(root / filename) == expected
     },
     "limitations": "Tests real provider API settlement and durable account storage, not full native GET quest GUI or production full-stack TPS.",
 }, indent=2) + "\n", encoding="utf-8")
-print("PASS: EssentialsX real-provider persistence across server restart", flush=True)
+print("PASS: EssentialsX real-provider persistence across restart with "
+      + vault_variant + " Vault", flush=True)
