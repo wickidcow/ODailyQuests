@@ -1,5 +1,9 @@
 # 🚀 ODailyQuests — Wider Compatibility Expansion
 
+**Daily quests for Minecraft 1.21.11+ — [live installation and usage statistics on bStats](https://bstats.org/plugin/bukkit/ODailyQuests/36043).**
+
+[![ODailyQuests bStats — Live Statistics](https://img.shields.io/badge/bStats-Live%20Plugin%20Statistics-2979FF?logo=chartdotjs&logoColor=white)](https://bstats.org/plugin/bukkit/ODailyQuests/36043)
+
 **ODailyQuests is now maintained and developed by [wickidcow](https://github.com/wickidcow)**, carrying the project forward for modern Minecraft servers while preserving the spirit, flexibility, and daily-quest experience that made the original plugin successful.
 
 The project was **originally created by Ordwen and the original ODailyQuests contributors**. Their work established the foundation this project continues to build on, and that contribution will always be credited here.
@@ -10,7 +14,6 @@ Maintained ODailyQuests releases target **Minecraft 1.21.11+**, compile against 
 [![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11%2B-62b47a)](https://github.com/wickidcow/ODailyQuests/releases)
 [![Java](https://img.shields.io/badge/Java-21%20bytecode-orange?logo=openjdk)](https://github.com/wickidcow/ODailyQuests)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
-[![bStats](https://img.shields.io/badge/bStats-Server%20Statistics-2979FF)](https://bstats.org/plugin/bukkit/ODailyQuests/36043)
 
 ### 📥 [Download the latest ODailyQuests release](https://github.com/wickidcow/ODailyQuests/releases/latest)
 
