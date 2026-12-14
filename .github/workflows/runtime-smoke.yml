@@ -451,6 +451,43 @@ jobs:
           cp smoke-plugin/ODailyQuests-*.jar economy-source/plugins/
           sha256sum economy-source/paper.jar economy-source/plugins/*.jar \
             | tee economy-source/input-sha256.txt
+      - name: Resolve official legacy Paper 1.21.11 API (compiler only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Paper 1.21.11 ships a launcher JAR that does NOT expose Bukkit API
+          # packages to javac. Resolve the official historical API snapshot;
+          # keep it outside plugins/, used only by this disposable probe.
+          BASE='https://repo.papermc.io/repository/maven-public/io/papermc/paper/paper-api/1.21.11-R0.1-SNAPSHOT'
+          curl --fail --location --retry 3 "$BASE/maven-metadata.xml" \
+            -o economy-source/paper-api-metadata.xml
+          VERSION="$(python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse('economy-source/paper-api-metadata.xml').getroot()
+          matches = [node.findtext('value')
+                     for node in root.findall('.//snapshotVersion')
+                     if node.findtext('extension') == 'jar' and node.find('classifier') is None]
+          if matches and matches[-1]:
+              print(matches[-1])
+          else:
+              ts = root.findtext('.//snapshot/timestamp')
+              num = root.findtext('.//snapshot/buildNumber')
+              ver = root.findtext('./version')
+              if not (ts and num and ver and ver.endswith('SNAPSHOT')):
+                  raise SystemExit('Cannot resolve official Paper 1.21.11 API jar snapshot')
+              print(ver.replace('SNAPSHOT', ts + '-' + num))
+          PY
+          )"
+          [[ "$VERSION" =~ ^1\.21\.11- ]]
+          URL="$BASE/paper-api-$VERSION.jar"
+          curl --fail --location --retry 3 "$URL" \
+            -o economy-source/paper-api.jar
+          SHA="$(curl --fail --silent --show-error --location --retry 3 "$URL.sha1" | awk '{print $1}')"
+          [[ "$SHA" =~ ^[0-9a-fA-F]{40}$ ]]
+          printf '%s  %s\n' "$SHA" economy-source/paper-api.jar | sha1sum --check
+          unzip -Z1 economy-source/paper-api.jar | grep -x 'org/bukkit/Bukkit.class'
+          sha256sum economy-source/paper-api.jar \
+            | tee economy-source/paper-api-compile-only-sha256.txt
       - name: Compile disposable persistent-economy probe
         shell: bash
         run: |
@@ -471,6 +508,7 @@ jobs:
           name: persistent-economy-paper-1.21.11
           path: |
             economy-source/input-sha256.txt
+            economy-source/paper-api-compile-only-sha256.txt
             persistent-economy/receipt.json
             persistent-economy/initial-server.console.log
             persistent-economy/restart-server.console.log

@@ -112,7 +112,16 @@ data and **105.5** restored balance after the server process restarts.
 This is a direct service-level settlement test, not a second native GUI
 claim test or a representative full server load benchmark.
 
-**Status: PENDING — not yet a passing result until new-head CI confirms it.**
+**Status: PENDING**. The first new-head run confirmed the official
+EssentialsX/VaultUnlocked download hashes but the disposable probe failed
+to compile because Paper 1.21.11's launcher does not expose Bukkit API
+classes to javac. This follow-up explicitly resolves the official
+1.21.11 API snapshot for **compile-time only**; fresh verification
+is required. The same first run's 12-player Folia load fixture timed
+out before all clients connected; its owner-region readiness barrier
+has been widened without changing production performance thresholds.
+Paper 26.2 API compile encountered external Maven Central HTTP 429;
+the compatibility workflow now reduces simultaneous Gradle requests.
 
 ## Remaining acceptance limits
 

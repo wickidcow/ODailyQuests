@@ -965,7 +965,11 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
             observeLoadTicks(player, meter, System.nanoTime());
             return;
         }
-        if (attempts >= 240) {
+        // CI connects ten real clients sequentially. Under concurrent GitHub
+        // runner load, the earliest region can reach 240 ticks before the
+        // tenth client has even finished login/teleport. Allow up to a
+        // bounded 1,200 owner-region ticks (about 60 seconds), not 12.
+        if (attempts >= 1200) {
             fail(name, "not all 12 disposable players reached the load barrier", null);
             return;
         }
