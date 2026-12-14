@@ -190,8 +190,9 @@
   service rather than only a plugin named `Vault`. Support providers
   bundling/providing the standard Vault API without a standalone
   Vault.jar; fail closed when no API exists. Add optional startup
-  ordering for `openeco` and `xMoney`. No real xMoney binary is
-  included in CI.
+  ordering for `openeco` and `xMoney`. The official xMoney
+  binary is now tested in a separate CI-only standalone variant;
+  no economy binary is included in the shipped ODailyQuests JAR.
 - Add a fourth isolated real-provider acceptance case, **XConomy Paper
   2.26.3** with VaultUnlocked 2.21.0 on Paper 1.21.11, using the
   actual player and XConomy default `playerdata/data.db` SQLite store. The
@@ -210,8 +211,20 @@
   replace ONLY the JAR with 3.0.16 and restart WITHOUT the
   external driver agent. Preserve old UUID, ordered quest
   progression, achieved totals, rerolls, categories and rewards.
-  Test results are **pending**. The SQL snapshot remains inside
-  CI and is never included in release artifacts.
+  **Passed at `9a7e2e7`** (3/3 workflows, 4/4 API targets and
+  14/14 runtime jobs); old 3.0.15 truly persisted one player,
+  five quest progressions and category totals. The SQL snapshot
+  remained inside CI and was not uploaded or released.
+- Add an isolated **standalone xMoney 1.0.1** runtime acceptance job.
+  Unlike other supported providers, xMoney bundles/provides the
+  Vault API: **no Vault or VaultUnlocked plugin JAR** is permitted
+  in this test. The official Hangar Paper 1.21.11 version is
+  downloaded, hashed, and checked for the classic Vault API class.
+  A genuine player must pass paid reroll/reward transactions,
+  late-provider switching, refused/uncertain outcomes and
+  clean SQLite `money.db` restart with balance 105.5.
+  **CI pending**; a passing result only covers the specified
+  xMoney release and default backend.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

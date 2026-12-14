@@ -18,16 +18,20 @@ source = pathlib.Path(sys.argv[1]).resolve()
 root = pathlib.Path(sys.argv[2]).resolve()
 probe = pathlib.Path(sys.argv[3]).resolve()
 vault_variant = sys.argv[4] if len(sys.argv) > 4 else "unlocked"
-if vault_variant not in ("unlocked", "classic"):
-    raise ValueError("Vault variant must be unlocked or classic")
-vault_jar = "VaultUnlocked.jar" if vault_variant == "unlocked" else "Vault.jar"
+if vault_variant not in ("unlocked", "classic", "standalone"):
+    raise ValueError("Vault variant must be unlocked, classic or standalone")
+vault_jar = {"unlocked": "VaultUnlocked.jar", "classic": "Vault.jar",
+             "standalone": None}[vault_variant]
 economy_kind = sys.argv[5] if len(sys.argv) > 5 else "essentials"
-if economy_kind not in ("essentials", "openeco", "xconomy"):
-    raise ValueError("Economy fixture must use essentials, openeco or xconomy")
+if economy_kind not in ("essentials", "openeco", "xconomy", "xmoney"):
+    raise ValueError("Unknown or non-approved disposable economy provider")
+if (vault_variant == "standalone") != (economy_kind == "xmoney"):
+    raise ValueError("xMoney must provide its own Vault API with no separate bridge JAR")
 economy_jar = {
     "essentials": "EssentialsX.jar",
     "openeco": "OpenEco.jar",
     "xconomy": "XConomy.jar",
+    "xmoney": "xMoney.jar",
 }[economy_kind]
 client_dir = pathlib.Path(__file__).resolve().parent / "connected-client"
 player_name = "ODQEcoProbe"
@@ -83,15 +87,19 @@ for jar in (source / "plugins").glob("*.jar"):
     shutil.copyfile(jar, plugins / jar.name)
 require(len(list(plugins.glob("ODailyQuests-*.jar"))) == 1,
         "Expected exactly one 3.0.16 candidate")
-require((plugins / economy_jar).is_file()
-        and (plugins / vault_jar).is_file(),
-        "Real " + economy_kind + " / " + vault_variant + " Vault dependencies are missing")
+require((plugins / economy_jar).is_file(),
+        "The selected official real economy plugin is missing: " + economy_kind)
+if vault_jar is not None:
+    require((plugins / vault_jar).is_file(),
+            "Selected standalone Vault bridge is missing: " + vault_variant)
 require(sum(p.is_file() for p in (plugins / "EssentialsX.jar",
                                   plugins / "OpenEco.jar",
-                                  plugins / "XConomy.jar")) == 1,
+                                  plugins / "XConomy.jar",
+                                  plugins / "xMoney.jar")) == 1,
         "Exactly one real economy plugin is allowed in the isolated fixture")
-require(sum(p.is_file() for p in (plugins / "VaultUnlocked.jar", plugins / "Vault.jar")) == 1,
-        "Do not load classic Vault and VaultUnlocked together")
+require(sum(p.is_file() for p in (plugins / "VaultUnlocked.jar", plugins / "Vault.jar"))
+        == (0 if economy_kind == "xmoney" else 1),
+        "Exactly one Vault bridge except for self-providing xMoney (zero bridge JARs)")
 shutil.copyfile(probe, plugins / "ODQPersistentEconomyProbe.jar")
 
 config = plugins / "ODailyQuests" / "config.yml"
@@ -173,9 +181,15 @@ try:
                         root / "plugins" / folder / "economy.db"
                         for folder in ("openeco", "OpenEco")
                     ]
+                elif economy_kind == "xmoney":
+                    # Official xMoney 1.0.1 documentation: SQLite balances
+                    # and ledger are stored in plugins/xMoney/money.db.
+                    candidates = [
+                        root / "plugins" / folder / "money.db"
+                        for folder in ("xMoney", "xmoney")
+                    ]
                 else:
-                    # From XConomy 2.26.3 default database.yml and DataBaseConnection:
-                    # SQLite.path = Default; Bukkit's getPDataFolder()
+                    # From XConomy 2.26.3 source: getPDataFolder()
                     # is plugins/XConomy/playerdata, which owns data.db.
                     candidates = [
                         root / "plugins" / folder / "playerdata" / "data.db"
@@ -232,14 +246,19 @@ require(all(digest(root / filename) == expected
         "essentials": "Official EssentialsX 2.22.0, persisted default userdata",
         "openeco": "Official OpenEco 1.7.0, persisted default SQLite database",
         "xconomy": "Official XConomy Paper 2.26.3, persisted default SQLite data.db",
+        "xmoney": "Official xMoney 1.0.1, built-in Vault API, persisted SQLite money.db",
     }[economy_kind],
-    "vault": ("Official VaultUnlocked 2.21.0"
-              if vault_variant == "unlocked" else "Official classic Vault 1.7.3"),
+    "vault": {"unlocked": "Official VaultUnlocked 2.21.0",
+              "classic": "Official classic Vault 1.7.3",
+              "standalone": "No separate Vault JAR; xMoney provides the standard API"}[vault_variant],
     "variant": vault_variant,
     "wire": "real 1.21.11 offline/whitelisted loopback client",
     "phases": ["initial", "restart"],
     "checks": [
         "ODailyQuests uses actual " + economy_kind + " Vault Economy service",
+        *([ "zero external Vault or VaultUnlocked plugin JARs loaded",
+            "xMoney itself provides the Vault API and Economy service" ]
+          if economy_kind == "xmoney" else []),
         "insufficient-funds paid reroll does not debit balance",
         "ODailyQuests paid MONEY reroll debits 7.0",
         "ODailyQuests MONEY quest payout deposits 12.5",

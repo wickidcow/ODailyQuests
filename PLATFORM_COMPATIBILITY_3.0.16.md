@@ -222,21 +222,32 @@ CI pinned upstream release 160749247/asset 174203790 and recorded
 SHA-256 `bba7f8923142042efa595861991b1d54676e26d216a788b83095611d12d202b3`.
 Evidence: https://github.com/wickidcow/ODailyQuests/actions/runs/49206632475/artifacts/16714622471
 
-Actual CMI, TheNewEconomy and standalone xMoney remain separate
-provider acceptance items.
+Actual CMI and TheNewEconomy remain separate provider acceptance
+items. A new standalone xMoney 1.0.1 test is **pending** at the next
+CI head: it runs official Paper 1.21.11 with NO Vault or
+VaultUnlocked JAR, verifies the xMoney-provided standard API via
+the real connected client, and exercises 7.0 reroll charges,
+12.5 MONEY rewards, provider switching, explicit and uncertain
+financial results, and SQLite restart at 105.5.
+
+The official xMoney project describes its default wallet as
+`plugins/xMoney/money.db`. The test records the official Hangar
+version's downloaded SHA-256 for traceability, but makes **no
+compatibility claim** until the runtime test is green.
 
 ## Remaining acceptance limits
 
 Published v3.0.15 does not bundle Connector/J, while 3.0.16
 does. Real v3.0.15 → 3.0.16 YAML and SQLite upgrades passed.
-**Historical MySQL upgrade: new CI pending.** A disposable
-Java agent supplies an external JDBC driver ONLY to the unmodified
+**Historical MySQL upgrade: VERIFIED at `9a7e2e7`.** A disposable
+Java agent supplied an external JDBC driver ONLY to the unmodified
 published 3.0.15 JAR, allowing it to create authentic records in
-MySQL 8.4. The test then makes and hashes a complete SQL backup,
-stops the server, switches only the plugin JAR and restarts 3.0.16
-WITHOUT the agent. The new plugin must load the old record values,
-preserve category totals, rerolls and rewards, and restart cleanly.
-This validates actual historical data, not hand-written rows. A
+MySQL 8.4. The test made and hashed a complete SQL backup, stopped the server,
+switched only the plugin JAR, and restarted 3.0.16 WITHOUT the agent.
+The new plugin loaded the real old records, preserving one player,
+five quest progressions and a category-statistics row, including
+achievements, rerolls, reward amounts and counters. This is genuine
+historical migration evidence, not hand-written rows. A
 real server backup is still mandatory. See
 `docs/mysql-3.0.15-to-3.0.16.md` for server-owner precautions.
 

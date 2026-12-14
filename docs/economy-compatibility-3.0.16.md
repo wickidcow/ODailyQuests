@@ -25,12 +25,19 @@ by Bukkit's services manager owns the balances and transaction results.
   services manager. Provider-specific storage, currencies, thread
   safety and version support are owned by that provider; there is
   no claim that all third-party binaries have been certified.
-- **XConomy 2.26.3 (experimental CI evaluation):** This official
+- **XConomy 2.26.3 (tested isolated Paper 1.21.11):** This official
   Paper/Folia-targeted build uses the classic Vault service and stores
-  its default SQLite wallet in `plugins/XConomy/playerdata/data.db`. It was
-  published in June 2024 and is **not yet proven compatible with Paper
-  1.21.11**. A pinned-asset, isolated VaultUnlocked-backed test has
-  been added and is awaiting CI before any recommendation to install.
+  its default SQLite wallet in `plugins/XConomy/playerdata/data.db`.
+  Real VaultUnlocked-backed transactions and a clean restart passed
+  at `63e6c16`; compatibility with other XConomy releases, database
+  backends and Folia needs separate verification.
+
+- **xMoney 1.0.1 (new isolated test pending):** The official Hangar
+  distribution contains both the economy and the classic Vault API.
+  Install **xMoney alone**; never alongside a separate Vault or
+  VaultUnlocked JAR. The CI matrix now includes a disposable
+  Paper 1.21.11 real-player money and SQLite restart test using
+  `plugins/xMoney/money.db`, but no passing result is claimed yet.
 
 ## Vault-compatible providers without a separate Vault.jar
 
@@ -85,8 +92,9 @@ all passed connected-client 7.0 debit/12.5 reward, provider switch,
 refusal/uncertain transaction and durable restart tests:
 https://github.com/wickidcow/ODailyQuests/actions/runs/49206632475
 
-This is not actual CMI, The Newer Economy or standalone xMoney
-testing; those remain unverified individually. Only the selected
+This is not actual CMI or The Newer Economy testing; those
+remain unverified individually. The separate standalone xMoney
+test is pending at the new PR head. Only the selected
 provider's default Vault currency is used.
 
 ## Owner acceptance on an isolated copy

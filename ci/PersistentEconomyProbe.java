@@ -41,8 +41,8 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
         phase = System.getProperty("odq.persistent.economy.phase", "");
         providerKind = System.getProperty("odq.persistent.economy.provider", "essentials");
         require(providerKind.equals("essentials") || providerKind.equals("openeco")
-                        || providerKind.equals("xconomy"),
-                "Only official EssentialsX, OpenEco or XConomy is allowed in this isolated probe");
+                        || providerKind.equals("xconomy") || providerKind.equals("xmoney"),
+                "Only supported isolated real economy variants are allowed in this probe");
         require(Boolean.getBoolean("odq.persistent.economy.probe"),
                 "The persistent economy probe is disabled outside isolated CI");
         require("127.0.0.1".equals(Bukkit.getIp()) && !Bukkit.getOnlineMode(),
@@ -54,12 +54,17 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
         final String providerPlugin = switch (providerKind) {
             case "openeco" -> "openeco";
             case "xconomy" -> "XConomy";
+            case "xmoney" -> "xMoney";
             default -> "Essentials";
         };
         require(Bukkit.getPluginManager().isPluginEnabled(providerPlugin),
                 "Official " + providerPlugin + " economy provider is not enabled");
-        require(Bukkit.getPluginManager().isPluginEnabled("Vault"),
-                "Official VaultUnlocked provider is not enabled");
+        // xMoney bundles the classic Vault API and provides its service
+        // itself. That fixture MUST have no separate Vault JAR.
+        if (!providerKind.equals("xmoney")) {
+            require(Bukkit.getPluginManager().isPluginEnabled("Vault"),
+                    "Expected standalone Vault bridge is not enabled");
+        }
         require(Bukkit.getPluginManager().isPluginEnabled("ODailyQuests"),
                 "ODailyQuests candidate is not enabled");
         Bukkit.getPluginManager().registerEvents(this, this);
@@ -108,7 +113,7 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
                 "Vault provider is not the selected " + providerKind + " economy: "
                         + (economy == null ? "missing" : economy.getName()));
         require(VaultHook.getEconomy() != null,
-                "ODailyQuests did not discover the actual EssentialsX Vault provider");
+                "ODailyQuests did not discover the real registered Vault economy provider");
         require(VaultHook.getEconomy() == economy,
                 "ODailyQuests cached a different economy service");
         getLogger().info("ODQ_ECON_READY " + phase

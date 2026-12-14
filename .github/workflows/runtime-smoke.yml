@@ -486,6 +486,9 @@ jobs:
             vault: unlocked
           - provider: xconomy
             vault: unlocked
+          # xMoney provides its own complete standard Vault API: no Vault JAR.
+          - provider: xmoney
+            vault: standalone
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-java@v5
@@ -559,6 +562,19 @@ jobs:
               echo 'Official XConomy 2.26.3 Paper asset ID 174203790 SHA-256:'
               sha256sum economy-source/plugins/XConomy.jar
               ;;
+            xmoney)
+              # Official Hangar xMoney 1.0.1. xMoney is its own Vault host,
+              # and must be loaded ALONE with NO standalone Vault JAR.
+              # The publisher currently offers this version at Hangar.
+              URL='https://hangar.papermc.io/api/v1/projects/xena-studios/xMoney/versions/1.0.1/PAPER/download'
+              curl --fail --location --retry 3 -H "User-Agent: $UA" "$URL" \
+                -o economy-source/plugins/xMoney.jar
+              SIZE="$(stat -c '%s' economy-source/plugins/xMoney.jar)"
+              test "$SIZE" -gt 300000 && test "$SIZE" -lt 450000
+              unzip -Z1 economy-source/plugins/xMoney.jar | grep -x 'net/milkbowl/vault/economy/Economy.class'
+              echo 'Official Hangar xMoney 1.0.1 SHA-256 (CI receipt):'
+              sha256sum economy-source/plugins/xMoney.jar
+              ;;
             *) echo "Unsupported provider: $ECONOMY_PROVIDER" >&2; exit 1 ;;
           esac
 
@@ -596,6 +612,14 @@ jobs:
               test "$(stat -c '%s' economy-source/plugins/Vault.jar)" = 272259
               echo 'Official MilkBowl Vault 1.7.3 source, asset ID 22988910:'
               sha256sum economy-source/plugins/Vault.jar
+              ;;
+            standalone)
+              # Refuse an external Vault host: the publisher explicitly warns
+              # that xMoney provides Vault itself and cannot share the slot.
+              test "$ECONOMY_PROVIDER" = xmoney
+              test ! -f economy-source/plugins/Vault.jar
+              test ! -f economy-source/plugins/VaultUnlocked.jar
+              echo 'xMoney is the only Vault provider in this isolated server'
               ;;
             *) echo "Unknown Vault variant: $VAULT_VARIANT" >&2; exit 1 ;;
           esac
