@@ -1,4 +1,15 @@
-# ODailyQuests 3.0.16 — reliability and cross-fork verification candidate
+# ODailyQuests 3.0.16 — reliability, compatibility and safe upgrades
+
+> **Important for server owners upgrading from 3.0.15:** Stop the server, back up the entire `plugins/ODailyQuests/` directory and any external **MySQL database**, then replace **only** the ODailyQuests JAR. Do **not** delete quest YAML, progression files or account data, and do not install two versions simultaneously. Historical 3.0.15→3.0.16 YAML, SQLite and MySQL 8.4 upgrades passed isolated real-player testing; your server's own configuration still needs acceptance. See [MySQL upgrade instructions](https://github.com/wickidcow/ODailyQuests/blob/master/docs/mysql-3.0.15-to-3.0.16.md).
+
+> **Money systems:** Standard Vault economy integrations tested on isolated Paper 1.21.11 include EssentialsX 2.22.0 (classic Vault and VaultUnlocked), OpenEco 1.7.0 and XConomy 2.26.3 (VaultUnlocked), plus standalone xMoney 1.0.1 (no external Vault JAR). Use **one intended economy provider**, and reconcile ambiguous charges before retrying. Licensed CMI and The Newer Economy have **not** been individually certified. The standard MONEY path uses the provider's default currency only.
+
+> **Platforms:** Minimum Minecraft 1.21.11, Java 21 bytecode. Paper 26.4 and Purpur 26.4 startup/integration smoke passed as **experimental**. Folia 26.3 and Leaf 26.3 were tested, but actual Folia/Leaf 26.4 vendor builds have **not** been verified. Do not treat the bounded 12-player Folia region test as a production TPS guarantee.
+
+> **bStats:** The maintained project's bStats registration now uses [plugin ID 36043](https://bstats.org/plugin/bukkit/ODailyQuests/36043), separate from the original project's ID 14277. The existing bStats configuration under `plugins/bStats/config.yml` retains its server-owner opt-out (`enabled: false`).
+
+The detailed engineering changes and validation notes follow.
+
 
 - Cache read-only `config.yml` snapshots for frequently called quest selection
   and completion paths. Refresh the snapshot when the plugin reloads its
@@ -236,7 +247,8 @@
   retry or automatically replay MONEY rewards until an administrator
   reconciles the original provider ledger. Add real-wallet fault
   injection for both post-commit null and post-commit exceptions
-  across all five verified economy configurations. **New-head CI pending.**
+  across all five verified economy configurations. **Verified at
+  `870a7c1` (3/3 workflows and 15/15 runtime jobs).**
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

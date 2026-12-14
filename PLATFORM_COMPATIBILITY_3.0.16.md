@@ -3,12 +3,12 @@
 Minimum server version: Minecraft **1.21.11**. Plugin output targets
 Java **21** bytecode; Minecraft 26.x server runtimes use Java **25**.
 
-## Last fully verified candidate: `9a48808` — December 14, 2026
+## Last fully verified candidate: `24e3124` — December 14, 2026
 
 | Platform | Actual runtime | Verification | Result |
 | --- | --- | --- | --- |
 | Paper | 1.21.11 | Java 21 startup/Doctor, ExcellentCrates 6.6.1 | PASS |
-| Paper | 26.3 | Connected-player native ExcellentCrates 7.3, quest reward safety, actual 3.0.15→3.0.16 YAML and SQLite upgrade | PASS |
+| Paper | 26.3 | Connected-player native ExcellentCrates 7.3, quest reward safety, genuine 3.0.15→3.0.16 YAML/SQLite/MySQL 8.4 upgrades | PASS |
 | Paper | 26.4 | Primary API compile, experimental server startup/Doctor, 7.3 crate integration | PASS (experimental) |
 | Purpur | 26.4 | Experimental vendor build startup/Doctor | PASS (experimental) |
 | Folia | 26.3 | Two independent region players and real 1.21.11 client GUI, crafting and digging actions; SQLite/YAML/MySQL 8.4 reconnect and restart; pinned VaultUnlocked 2.21.0 API payouts | PASS |
@@ -16,16 +16,16 @@ Java **21** bytecode; Minecraft 26.x server runtimes use Java **25**.
 | Folia | 26.4 | Vendor-specific runtime not tested | NOT VERIFIED |
 | Leaf | 26.4 | Vendor-specific runtime not tested | NOT VERIFIED |
 
-Verified CI for `9a48808`:
-- Build, JUnit, distributable JAR: https://github.com/wickidcow/ODailyQuests/actions/runs/49209670159
+Verified CI for `24e3124`:
+- Build, JUnit, distributable JAR with bStats 36043: https://github.com/wickidcow/ODailyQuests/actions/runs/49211436814
 - Paper API compilation for 1.21.11, 26.2, 26.3, 26.4:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49209670182
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49211436832
 - **15/15 runtime workflow jobs, including five real economy configurations**:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49209670220
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49211436837
 - Folia region/client logs, SQLite/YAML/MySQL receipts:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49209670220/artifacts/16716382718
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49211436837/artifacts/16717235778
 - Genuine published 3.0.15→3.0.16 YAML/SQLite/MySQL old-JAR upgrades:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49209670220/artifacts/16716795344
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49211436837/artifacts/16717565229
 
 The Folia connected-player checks verify actual client-originated quest-menu
 Close clicks, GET claims, daily rerolls, creative stone digging, SURVIVAL
@@ -227,9 +227,11 @@ clean server restart. SHA-256:
 `cc225c2fbaa2d2483da0bf4d05e94d5dca5925ac069037b9e21d6e1f8b8a157a`.
 Evidence: https://github.com/wickidcow/ODailyQuests/actions/runs/49209670220/artifacts/16715728695
 
-**Pending at the next head**: an additional post-commit **null**
-receipt test ensures unconfirmed charge/reward status and no
-automatic duplicate payment across the existing provider suite.
+**Verified at `870a7c1` and reverified at `24e3124`**:
+post-commit **null** transaction receipts, just like exceptions,
+are handled as **UNCONFIRMED**. Real provider-backed fault injection
+verified no automatic duplicate payout or charge across all five
+economy configurations.
 
 ## Remaining acceptance limits
 

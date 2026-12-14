@@ -4,9 +4,9 @@
 
 The project was **originally created by Ordwen and the original ODailyQuests contributors**. Their work established the foundation this project continues to build on, and that contribution will always be credited here.
 
-**ODailyQuests 3.0.15** uses **Paper 26.4 as the primary API target**, retains **Minecraft 1.21.11+ compatibility**, emits **Java 21 bytecode**, and is built/tested with a **Java 25** toolchain.
+Maintained ODailyQuests releases target **Minecraft 1.21.11+**, compile against **Paper 26.4** as the primary API, emit **Java 21 bytecode**, and are built/tested using a **Java 25** toolchain. Server runtime requirements still depend on the Minecraft version.
 
-[![Release](https://img.shields.io/badge/Release-v3.0.15-2ea44f?logo=github)](https://github.com/wickidcow/ODailyQuests/releases/tag/v3.0.15)
+[![Latest Release](https://img.shields.io/github/v/release/wickidcow/ODailyQuests?display_name=tag&logo=github&label=Release)](https://github.com/wickidcow/ODailyQuests/releases/latest)
 [![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11%2B-62b47a)](https://github.com/wickidcow/ODailyQuests/releases)
 [![Java](https://img.shields.io/badge/Java-21%20bytecode-orange?logo=openjdk)](https://github.com/wickidcow/ODailyQuests)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
@@ -361,13 +361,9 @@ Folia compatibility is treated as a threading/scheduling concern, not just a met
 4. Start the server normally.
 5. Use `/dqadmin doctor` if an optional category or integration is not appearing.
 
-Release asset:
+Release asset naming: `ODailyQuests<version>.jar` (for example, `ODailyQuests3.0.16.jar`). Always select the **latest published release** instead of installing a draft PR's CI test artifact on production.
 
-```text
-ODailyQuests3.0.15.jar
-```
-
-The GitHub release ships the plugin as a **raw JAR** — no unnecessary extraction step.
+The GitHub release ships the plugin as a **raw JAR** — no unnecessary extraction step. For upgrades, retain your full `plugins/ODailyQuests/` folder and back up the configured SQLite, YAML or MySQL player data before changing the JAR.
 
 ### 📥 [Go to GitHub Releases](https://github.com/wickidcow/ODailyQuests/releases)
 
