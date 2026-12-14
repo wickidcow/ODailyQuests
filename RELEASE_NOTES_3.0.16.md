@@ -194,7 +194,7 @@
   included in CI.
 - Add a fourth isolated real-provider acceptance case, **XConomy Paper
   2.26.3** with VaultUnlocked 2.21.0 on Paper 1.21.11, using the
-  actual player and XConomy default `data.db` SQLite store. The
+  actual player and XConomy default `playerdata/data.db` SQLite store. The
   2024 upstream release asset ID/size are pinned and downloaded bytes
   hashed in CI. The test must confirm its real Vault Economy service,
   7.0 debit, 12.5 payout, late-provider selection, refusal/uncertain

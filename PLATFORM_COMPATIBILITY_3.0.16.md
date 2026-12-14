@@ -220,7 +220,7 @@ not explicitly certify Paper 1.21.11. CI pins GitHub release ID
 160749247 and asset ID 174203790, records the downloaded SHA-256,
 and runs the existing real-client VaultUnlocked 2.21.0
 charge/reward/refusal/provider-switch/restart test on XConomy's own
-default `plugins/XConomy/data.db` SQLite wallet. XConomy's public
+default `plugins/XConomy/playerdata/data.db` SQLite wallet. XConomy's public
 release does not include a published asset digest.
 
 This is **not yet a passing compatibility result**. Actual CMI,

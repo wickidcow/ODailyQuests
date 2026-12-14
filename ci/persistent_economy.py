@@ -175,9 +175,10 @@ try:
                     ]
                 else:
                     # From XConomy 2.26.3 default database.yml and DataBaseConnection:
-                    # SQLite.path = Default; the provider writes data.db.
+                    # SQLite.path = Default; Bukkit's getPDataFolder()
+                    # is plugins/XConomy/playerdata, which owns data.db.
                     candidates = [
-                        root / "plugins" / folder / "data.db"
+                        root / "plugins" / folder / "playerdata" / "data.db"
                         for folder in ("XConomy", "xconomy")
                     ]
                 sqlite = [path for path in candidates if path.is_file()]

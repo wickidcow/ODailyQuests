@@ -27,7 +27,7 @@ by Bukkit's services manager owns the balances and transaction results.
   no claim that all third-party binaries have been certified.
 - **XConomy 2.26.3 (experimental CI evaluation):** This official
   Paper/Folia-targeted build uses the classic Vault service and stores
-  its default SQLite wallet in `plugins/XConomy/data.db`. It was
+  its default SQLite wallet in `plugins/XConomy/playerdata/data.db`. It was
   published in June 2024 and is **not yet proven compatible with Paper
   1.21.11**. A pinned-asset, isolated VaultUnlocked-backed test has
   been added and is awaiting CI before any recommendation to install.
