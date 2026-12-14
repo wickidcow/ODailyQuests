@@ -130,7 +130,7 @@
   progression identities when the GUI opens, reject outdated slot clicks,
   and re-check after Vault callbacks before changing the quest set.
   Command rerolls remain unchanged. Verified in the `b51d93e` build,
-    compatibility and full runtime matrix.
+  compatibility and full runtime matrix.
 - Prepare one-quest and whole-set replacements **before** charging Vault.
   Never spend a player's daily allowance or charge/refund their wallet when
   there is no eligible replacement. Exclude *every* currently assigned quest,
@@ -139,7 +139,7 @@
   ordered quest/progression identities remain unchanged after the provider
   callback. Existing command-entry points remain supported. The real
   connected Folia client test asserts that the selected quest actually
-  changes. New-head CI verification is pending.
+  changes. Verified in the `004ce72` build, API and full runtime matrix.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are
