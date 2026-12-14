@@ -171,6 +171,14 @@
   economy provider. VaultUnlocked-only multi-currency account selection
   is out of scope for the standard MONEY reward path, which uses the
   provider's default Vault currency.
+- Add disposable real-provider fault injection to **both** Vault bridges:
+  a provider first commits a withdrawal or reward deposit on the real
+  EssentialsX account and then throws. The plugin must report unconfirmed
+  outcomes, not issue an unverified refund or retry the reward, and
+  preserve exactly one monetary mutation until explicit fixture-only
+  reconciliation. Also test definite, non-mutating failures and verify
+  that the final balance is restored and persisted after restart.
+  New-head CI is pending.
 - No required configuration or database schema migration.
 
 **Not yet production-certified:** Paper and Purpur 26.4 builds are

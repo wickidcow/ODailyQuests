@@ -9,6 +9,7 @@ import com.ordwen.odailyquests.rewards.RewardManager;
 import com.ordwen.odailyquests.rewards.RewardType;
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
+import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -22,6 +23,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * CI ONLY. A real, persisted EssentialsX account through VaultUnlocked.
@@ -136,6 +138,7 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
                     "ODailyQuests MONEY reward was not confirmed by EssentialsX");
             requireAmount(economy, player, 105.5D, "quest money reward");
             verifyLateProviderSwitchAndRefund(player, economy);
+            verifyAmbiguousMoneyOutcomes(player, economy);
             getLogger().info("ODQ_ECON_PASS initial realProvider=true"
                     + " insufficientRejected=true charged=7.0 payout=12.5 balance=105.5");
         } else {
@@ -211,6 +214,164 @@ public final class PersistentEconomyProbe extends JavaPlugin implements Listener
         } finally {
             if (!unregistered) Bukkit.getServicesManager().unregister(Economy.class, late);
         }
+    }
+
+    /**
+     * A provider can successfully mutate its own ledger, then throw before
+     * returning EconomyResponse. This is an UNCERTAIN result, not a definite
+     * failure. Neither a reroll charge nor a quest reward may be replayed
+     * automatically; the operator must reconcile the actual account ledger.
+     *
+     * Run the test against the real persisted EssentialsX account for BOTH
+     * official Vault variants. Fault injection is a disposable, highest-priority
+     * Vault Economy service; it never enters the distributable plugin.
+     */
+    private void verifyAmbiguousMoneyOutcomes(Player player, Economy real) {
+        requireAmount(real, player, 105.5D, "pre-fault real economy balance");
+
+        final FaultProvider withdrawal = faultingProvider(real, "withdrawPlayer", true);
+        Bukkit.getServicesManager().register(Economy.class, withdrawal.economy(), this,
+                ServicePriority.Highest);
+        try {
+            require(VaultHook.getEconomy() == withdrawal.economy(),
+                    "Uncertain-withdrawal test provider not selected");
+            require(RerollCostService.tryCharge(player) == null,
+                    "Post-commit withdrawal exception must never report a confirmed reroll charge");
+            require(withdrawal.calls().get() == 1,
+                    "Unconfirmed withdrawal was executed more than once");
+            requireAmount(real, player, 98.5D,
+                    "Provider already charged 7.0 before throwing");
+        } finally {
+            Bukkit.getServicesManager().unregister(Economy.class, withdrawal.economy());
+        }
+        require(VaultHook.getEconomy() == real,
+                "Original economy not recovered after uncertain withdrawal");
+        // An explicit *test-only* administrative reconciliation: ODailyQuests
+        // must NOT blindly refund when the withdrawal result is unknown.
+        requireSuccess(real.depositPlayer(player, 7.0D),
+                "Operator reconciliation of uncertain 7.0 withdrawal");
+        requireAmount(real, player, 105.5D, "post-withdrawal reconciliation");
+        getLogger().info("ODQ_ECON_UNCERTAIN_WITHDRAW_PASS " + phase
+                + " providerChangedBeforeException=false calls=1"
+                + " chargedBeforeThrow=true automaticRefund=false reconciled=7.0");
+
+        final FaultProvider deposit = faultingProvider(real, "depositPlayer", true);
+        Bukkit.getServicesManager().register(Economy.class, deposit.economy(), this,
+                ServicePriority.Highest);
+        try {
+            require(VaultHook.getEconomy() == deposit.economy(),
+                    "Uncertain-deposit test provider not selected");
+            final Reward reward = new Reward(RewardType.MONEY, 12.5D, "");
+            final Progression progression = new Progression(1, 12.5D, 1, false);
+            require(RewardManager.settleQuestMoneyReward(player, reward, progression)
+                            == RewardManager.MoneySettlement.UNCONFIRMED,
+                    "Post-commit deposit exception must not mark MONEY reward successful or rejected");
+            require(deposit.calls().get() == 1,
+                    "Unconfirmed MONEY reward deposited more than once");
+            requireAmount(real, player, 118.0D,
+                    "Provider already deposited 12.5 before throwing");
+        } finally {
+            Bukkit.getServicesManager().unregister(Economy.class, deposit.economy());
+        }
+        require(VaultHook.getEconomy() == real,
+                "Original economy not recovered after uncertain deposit");
+        requireSuccess(real.withdrawPlayer(player, 12.5D),
+                "Operator reconciliation of uncertain 12.5 reward deposit");
+        requireAmount(real, player, 105.5D, "post-reward reconciliation");
+        getLogger().info("ODQ_ECON_UNCERTAIN_DEPOSIT_PASS " + phase
+                + " calls=1 depositedBeforeThrow=true automaticRetry=false"
+                + " reconciled=12.5");
+
+        // Definite, non-mutating failures remain retryable. Differentiate
+        // these from the ambiguous exception paths above.
+        final FaultProvider declinedWithdraw = faultingProvider(real, "withdrawPlayer", false);
+        Bukkit.getServicesManager().register(Economy.class, declinedWithdraw.economy(), this,
+                ServicePriority.Highest);
+        try {
+            require(RerollCostService.tryCharge(player) == null,
+                    "Explicitly rejected withdrawal was accepted");
+            require(declinedWithdraw.calls().get() == 1,
+                    "Rejected withdrawal attempted more than once");
+            requireAmount(real, player, 105.5D,
+                    "Explicit refusal must not debit the provider balance");
+        } finally {
+            Bukkit.getServicesManager().unregister(Economy.class, declinedWithdraw.economy());
+        }
+        final FaultProvider declinedDeposit = faultingProvider(real, "depositPlayer", false);
+        Bukkit.getServicesManager().register(Economy.class, declinedDeposit.economy(), this,
+                ServicePriority.Highest);
+        try {
+            require(RewardManager.settleQuestMoneyReward(player,
+                            new Reward(RewardType.MONEY, 12.5D, ""),
+                            new Progression(1, 12.5D, 1, false))
+                            == RewardManager.MoneySettlement.REJECTED,
+                    "Explicitly refused MONEY reward must remain retryable");
+            require(declinedDeposit.calls().get() == 1,
+                    "Rejected reward deposited more than once");
+            requireAmount(real, player, 105.5D,
+                    "Explicit refusal must not credit the provider balance");
+        } finally {
+            Bukkit.getServicesManager().unregister(Economy.class, declinedDeposit.economy());
+        }
+        require(VaultHook.getEconomy() == real,
+                "Original provider not restored after definite refusal");
+        getLogger().info("ODQ_ECON_REJECTED_PASS " + phase
+                + " withdrawalCalls=1 depositCalls=1 balance=105.5");
+
+        // Real account must remain exactly 105.5, including after a fresh
+        // server process reloads this provider's on-disk account.
+        requireAmount(real, player, 105.5D, "post-fault persistent wallet");
+    }
+
+    private record FaultProvider(Economy economy, AtomicInteger calls) {
+    }
+
+    private FaultProvider faultingProvider(Economy original, String operation,
+                                           boolean commitThenThrow) {
+        final AtomicInteger calls = new AtomicInteger();
+        final Economy proxy = (Economy) Proxy.newProxyInstance(
+                Economy.class.getClassLoader(),
+                new Class<?>[]{Economy.class},
+                (instance, method, args) -> {
+                    if (method.getDeclaringClass() == Object.class) {
+                        return switch (method.getName()) {
+                            case "equals" -> instance == args[0];
+                            case "hashCode" -> System.identityHashCode(instance);
+                            case "toString" -> "ODQ CI faulting economy (" + operation + ")";
+                            default -> throw new IllegalStateException("Unknown Object method");
+                        };
+                    }
+                    if ("getName".equals(method.getName()) && method.getParameterCount() == 0) {
+                        return "ODQ CI faulting Vault provider";
+                    }
+                    if (operation.equals(method.getName())
+                            && method.getParameterCount() == 2
+                            && args != null && args.length == 2
+                            && args[0] instanceof Player && args[1] instanceof Double) {
+                        calls.incrementAndGet();
+                        if (commitThenThrow) {
+                            try {
+                                final EconomyResponse result =
+                                        (EconomyResponse) method.invoke(original, args);
+                                requireSuccess(result,
+                                        "Fault injection must first settle a real provider payment");
+                            } catch (InvocationTargetException failure) {
+                                throw failure.getCause();
+                            }
+                            throw new IllegalStateException("CI_ONLY: provider returned an exception AFTER committing");
+                        }
+                        return new EconomyResponse(0.0D,
+                                original.getBalance((Player) args[0]),
+                                EconomyResponse.ResponseType.FAILURE,
+                                "CI_ONLY: explicitly refused before changing the balance");
+                    }
+                    try {
+                        return method.invoke(original, args);
+                    } catch (InvocationTargetException failure) {
+                        throw failure.getCause();
+                    }
+                });
+        return new FaultProvider(proxy, calls);
     }
 
     private static void requireAmount(Economy provider, Player player,

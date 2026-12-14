@@ -57,9 +57,13 @@ refund must **not** transfer money into the different active provider.
 The fixture explicitly reconciles the debit and verifies the final
 balance survives a full server restart.
 
-These new tests are **pending** until the new PR head's CI is green.
-They are not CMI end-to-end testing and do not cover every economy
-plugin or VaultUnlocked multi-currency mode.
+The previous `674ef3a` commit passed both real Vault variants and
+the CMI-style service-switching checks. New fault-injection cases for
+a provider that **mutates the real wallet and then throws**, as well as
+definite non-mutating refusals, await their new-head CI.
+
+These are not real CMI, XConomy or TNE provider tests and do not cover
+every economy plugin or VaultUnlocked multi-currency mode.
 
 ## Owner acceptance on an isolated copy
 

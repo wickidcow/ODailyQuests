@@ -178,6 +178,11 @@ require("persisted=105.5" in read(output_logs["restart"][0]),
         "Restart did not recover balance from third-party account file")
 require(read(output_logs["initial"][0]).count("ODQ_ECON_SWITCH_PASS initial") == 1,
         "Late CMI-style provider adoption or cross-economy refund guard was not verified")
+for marker in ("ODQ_ECON_UNCERTAIN_WITHDRAW_PASS initial",
+               "ODQ_ECON_UNCERTAIN_DEPOSIT_PASS initial",
+               "ODQ_ECON_REJECTED_PASS initial"):
+    require(read(output_logs["initial"][0]).count(marker) == 1,
+            "Missing or duplicate provider exception/refusal verification: " + marker)
 require(all(digest(root / filename) == expected
             if filename == "paper.jar" else digest(plugins / filename) == expected
             for filename, expected in inputs.items()),
@@ -202,6 +207,10 @@ require(all(digest(root / filename) == expected
         "late CMI-style provider registration adopted through Vault services",
         "charged provider identity retained through service change",
         "cross-provider automatic refund blocked; fixture reconciled deliberately",
+        "provider commits reroll withdrawal then throws: UNCONFIRMED, exactly one charge, manual reconciliation",
+        "provider commits MONEY reward then throws: UNCONFIRMED, exactly one deposit, manual reconciliation",
+        "definite provider refusal for debit and deposit leaves real balance unchanged",
+        "all fault injection runs on a disposable Vault service with a real EssentialsX backing account",
         "clean shutdown writes third-party economy account to disk",
         "restarted server reads same persisted balance of 105.5",
     ],

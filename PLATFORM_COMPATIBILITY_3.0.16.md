@@ -167,6 +167,23 @@ specific non-default currency are not implemented in this release.
 Classic Vault is not declared Folia-compatible simply because the plugin
 can compile against its standard interface.
 
+## Explicit versus uncertain economy outcomes (CI-only fault injection)
+
+The VaultUnlocked and classic Vault real EssentialsX fixture now also
+registers a synthetic, higher-priority service that delegates to the
+real persisted wallet but deliberately throws **after** a successful
+7.0 withdrawal or a successful 12.5 reward deposit. ODailyQuests
+must return an **unconfirmed** result, avoid blindly undoing or
+replaying the operation, and log for administrator reconciliation.
+The fixture explicitly restores the 105.5 balance through the real
+provider before its clean restart. A separate mode returns explicit
+payment refusal without changing the balance, demonstrating that
+a definite refusal remains retryable.
+
+**Pending CI at the new head.** This test is evidence for the generic
+Vault service contract under exceptions, not a guarantee about
+specific CMI, XConomy or TNE implementation behavior.
+
 ## Remaining acceptance limits
 
 The published v3.0.15 plugin descriptor does not supply MySQL Connector/J;
