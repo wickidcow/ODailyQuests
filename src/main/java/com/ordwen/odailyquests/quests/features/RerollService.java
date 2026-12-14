@@ -99,16 +99,23 @@ public final class RerollService {
 
         final boolean bypass = player.hasPermission(QuestsPermissions.QUESTS_PLAYER_BYPASS_REROLL_LIMIT.get());
         final int before = playerQuests.getRecentlyRolled();
+        final PlayerQuests.PreparedReroll plan =
+                playerQuests.prepareSingleReroll(oneBasedIndex - 1, player, bypass);
+        if (plan == null) return false;
+
         final RerollCostService.Payment payment = bypass ? RerollCostService.Payment.free() : RerollCostService.tryCharge(player);
         if (payment == null) return false;
 
         // Vault callbacks may synchronously replace a daily quest set.
         // A paid reroll must never be applied to that different assignment.
-        if (!tokenCurrentOrExplain(player, token)) {
+        if (QuestsManager.getActiveQuests().get(player.getName()) != playerQuests
+                || !tokenCurrentOrExplain(player, token)) {
+            // A Vault callback can replace the whole player state, even when
+            // command rerolls have no GUI token.
             RerollCostService.refund(player, payment);
             return false;
         }
-        if (!playerQuests.rerollQuest(oneBasedIndex - 1, player, bypass)) {
+        if (!playerQuests.applyPreparedReroll(plan, player, bypass)) {
             RerollCostService.refund(player, payment);
             return false;
         }
@@ -136,14 +143,20 @@ public final class RerollService {
         if (!canRerollToday(player, true)) return false;
 
         final boolean bypass = player.hasPermission(QuestsPermissions.QUESTS_PLAYER_BYPASS_REROLL_LIMIT.get());
+        final PlayerQuests.PreparedReroll plan = playerQuests.prepareAllReroll(player, bypass);
+        if (plan == null) return false;
+
         final RerollCostService.Payment payment = bypass ? RerollCostService.Payment.free() : RerollCostService.tryCharge(player);
         if (payment == null) return false;
 
-        if (!tokenCurrentOrExplain(player, token)) {
+        if (QuestsManager.getActiveQuests().get(player.getName()) != playerQuests
+                || !tokenCurrentOrExplain(player, token)) {
+            // A Vault callback can replace the whole player state, even when
+            // command rerolls have no GUI token.
             RerollCostService.refund(player, payment);
             return false;
         }
-        if (!playerQuests.rerollAll(player, bypass)) {
+        if (!playerQuests.applyPreparedReroll(plan, player, bypass)) {
             RerollCostService.refund(player, payment);
             return false;
         }

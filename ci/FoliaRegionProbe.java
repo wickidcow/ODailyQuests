@@ -71,6 +71,7 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
     private final Set<String> claimCompleted = ConcurrentHashMap.newKeySet();
     private final Set<String> rerollStarted = ConcurrentHashMap.newKeySet();
     private final Set<String> rerollCompleted = ConcurrentHashMap.newKeySet();
+    private final Map<String, AbstractQuest> firstQuestBeforeReroll = new ConcurrentHashMap<>();
     private final Set<String> craftStarted = ConcurrentHashMap.newKeySet();
     private final Set<String> craftCancelledChecked = ConcurrentHashMap.newKeySet();
     private final Set<String> craftCompleted = ConcurrentHashMap.newKeySet();
@@ -557,6 +558,8 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
         try {
             require(Bukkit.isOwnedByCurrentRegion(player), "reroll setup off owner region");
             require(quests.getRecentlyRolled() == 0, "new quest set already used a reroll");
+            require(!quests.getQuests().isEmpty(), "no quest available to reroll");
+            firstQuestBeforeReroll.put(name, quests.getQuests().keySet().iterator().next());
             player.addAttachment(this, "odailyquests.reroll", true);
             economy.denyNextWithdrawal(name);
             require(RerollCostService.tryCharge(player) == null,
@@ -583,6 +586,9 @@ public final class FoliaRegionProbe extends JavaPlugin implements Listener {
         if (quests.getRecentlyRolled() == 0) return;
         try {
             require(quests.getRecentlyRolled() == 1, "one click consumed multiple reroll credits");
+            final AbstractQuest previousQuest = firstQuestBeforeReroll.get(name);
+            require(previousQuest != null && !quests.getQuests().containsKey(previousQuest),
+                    "Paid reroll redrew the same quest instead of a different one");
             require(!player.hasPermission("odailyquests.bypass.rerolllimit"),
                     "test player accidentally has a reroll bypass");
             require(!RerollService.canRerollToday(player, false),

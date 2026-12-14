@@ -3,7 +3,7 @@
 Minimum server version: Minecraft **1.21.11**. Plugin output targets
 Java **21** bytecode; Minecraft 26.x server runtimes use Java **25**.
 
-## Last fully verified candidate: `b09ca73` — December 13, 2026
+## Last fully verified candidate: `b51d93e` — December 13, 2026
 
 | Platform | Actual runtime | Verification | Result |
 | --- | --- | --- | --- |
@@ -16,14 +16,14 @@ Java **21** bytecode; Minecraft 26.x server runtimes use Java **25**.
 | Folia | 26.4 | Vendor-specific runtime not tested | NOT VERIFIED |
 | Leaf | 26.4 | Vendor-specific runtime not tested | NOT VERIFIED |
 
-Verified CI for `b09ca73`:
-- Build, JUnit, production JAR: https://github.com/wickidcow/ODailyQuests/actions/runs/49177450374
+Verified CI for `b51d93e`:
+- Build, JUnit, production JAR: https://github.com/wickidcow/ODailyQuests/actions/runs/49178494571
 - Paper API compilation for 1.21.11, 26.2, 26.3 and 26.4:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49177450395
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49178494611
 - **10/10 runtime jobs**:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49177450393
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49178494579
 - Folia client/server logs and SQLite/YAML/MySQL receipts:
-  https://github.com/wickidcow/ODailyQuests/actions/runs/49177450393/artifacts/16702399816
+  https://github.com/wickidcow/ODailyQuests/actions/runs/49178494579/artifacts/16703417185
 - Released 3.0.15 to candidate 3.0.16 YAML/SQLite old-JAR upgrade:
   https://github.com/wickidcow/ODailyQuests/actions/runs/49156108523/artifacts/16694301136
 
@@ -35,7 +35,7 @@ rewards and paid rerolls. Two separate regions run 4,096 blocks apart.
 The Vault economy **provider** in CI is deliberately in-memory and disposable,
 not a real persisted economy plugin.
 
-## Verified economy and load safeguards on `b09ca73`
+## Verified economy and load safeguards on `b51d93e`
 
 - MONEY quest payouts now inspect the Vault `EconomyResponse` rather than
   blindly treating all deposit calls as successful. A definite refusal
@@ -60,7 +60,7 @@ not a real persisted economy plugin.
   baseline, **not** global TPS or a claim of capacity under real
   AlbionMC world/machine/addon load.
 
-These tests passed in the `b09ca73` matrix. The 12-player load fixture
+These tests passed in the `b51d93e` matrix. The 12-player load fixture
 is intentionally SQLite-only; YAML and MySQL still have two-player
 functional, reconnect, and restart verification. This is not a
 production capacity certification. Every environment is fresh, loopback-only, offline/whitelisted,
@@ -77,8 +77,21 @@ takes the existing checked refund path rather than rerolling a different
 quest. Command rerolls remain unchanged. A new unit test covers replacement
 progressions, changed ordering, and new player sets.
 
-This follow-up is pending new-head CI and is **not yet verified** by the
-previous successful `b09ca73` runs.
+This stale-menu guard passed build, JUnit, all four API compile jobs and
+the full 10-job runtime matrix at `b51d93e`. Paper 26.2 was retried
+successfully after an external Maven Central HTTP 429 response.
+
+## Follow-up prepared-reroll reliability patch awaiting CI
+
+The single-quest reroll previously removed the old quest from the exclusion
+set, allowing the very same quest to be selected again after a paid reroll.
+The new plan excludes **all** currently assigned quests. Both one-quest and
+whole-set rerolls now select and validate replacements **before** charging;
+if none is eligible, neither the wallet nor the daily allowance is touched.
+Applying the plan checks ordered quest/progression identities again after
+the economy callback; any late invalidation uses the existing checked
+refund path. A connected Folia-client assertion verifies that a paid
+single-quest reroll actually changes the quest. New-head CI is pending.
 
 ## Remaining acceptance limits
 
