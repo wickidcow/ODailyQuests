@@ -5,7 +5,10 @@ Java **21** bytecode; Minecraft 26.x server runtimes use Java **25**.
 
 ## Published v3.0.16: `273e9a8` — December 14, 2026
 
-The final release commit has passed build, Minecraft API compatibility and isolated runtime smoke:
+The release commit passed all three push workflows. All **15/15** jobs in the
+post-merge runtime run succeeded, including [Folia 26.3](https://github.com/wickidcow/ODailyQuests/actions/runs/49214033356/job/151400547524)
+and [Leaf 26.3](https://github.com/wickidcow/ODailyQuests/actions/runs/49214033356/job/151400547594).
+
 - Build: https://github.com/wickidcow/ODailyQuests/actions/runs/49214033355
 - API compatibility: https://github.com/wickidcow/ODailyQuests/actions/runs/49214033415
 - Isolated runtime: https://github.com/wickidcow/ODailyQuests/actions/runs/49214033356
@@ -20,8 +23,8 @@ The full detailed matrix below was originally verified at candidate `24e3124` an
 | Purpur | 26.4 | Experimental vendor build startup/Doctor | PASS (experimental) |
 | Folia | 26.3 | Two independent region players and real 1.21.11 client GUI, crafting and digging actions; SQLite/YAML/MySQL 8.4 reconnect and restart; pinned VaultUnlocked 2.21.0 API payouts | PASS |
 | Leaf | 26.3 | Vendor server startup/Doctor and plugin bootstrap | PASS (experimental) |
-| Folia | 26.4 | Vendor-specific runtime not tested | NOT VERIFIED |
-| Leaf | 26.4 | Vendor-specific runtime not tested | NOT VERIFIED |
+| Folia | 26.4 | No 26.4 build listed by PaperMC Fill on 2026-12-16 UTC | NOT VERIFIED |
+| Leaf | 26.4 | No ver-26.4 release listed by Winds Studio on 2026-12-16 UTC | NOT VERIFIED |
 
 Verified CI for `24e3124`:
 - Build, JUnit, distributable JAR with bStats 36043: https://github.com/wickidcow/ODailyQuests/actions/runs/49211436814
@@ -256,11 +259,42 @@ historical migration evidence, not hand-written rows. A
 real server backup is still mandatory. See
 `docs/mysql-3.0.15-to-3.0.16.md` for server-owner precautions.
 
-Direct Folia/Leaf **26.4** runtime verification still requires those
-vendors' actual builds. High-player-load tests on a representative
-world and a persisted third-party economy integration require isolated
-owner acceptance. Always back up `plugins/ODailyQuests/` before upgrading;
-never run these fixtures on AlbionMC production.
+### [Issue #16](https://github.com/wickidcow/ODailyQuests/issues/16) — December 16, 2026 UTC
+
+Both [Folia builds](https://fill.papermc.io/v3/projects/folia/versions/26.4/builds)
+and [Leaf release](https://api.github.com/repos/Winds-Studio/Leaf/releases/tags/ver-26.4)
+returned HTTP 404. The [Folia catalog](https://fill.papermc.io/v3/projects/folia)
+and [Winds Studio releases](https://github.com/Winds-Studio/Leaf/releases)
+also omitted 26.4. A control lookup found metadata and SHA-256 values for
+`folia-26.3-31.jar` and `leaf-26.3-39.jar`. Neither control was run as a
+26.4 server.
+
+Run `bash tools/check-vendor-builds.sh` with curl and jq to repeat the
+26.4 check. Pass `26.3` for the control. Exit 0 means both vendors list
+matching metadata, 1 means at least one build is unavailable, and 2 means
+a lookup was inconclusive or input was invalid. Before starting a server,
+verify the downloaded JAR against the vendor SHA-256 and record the actual
+server brand, build and Minecraft version on each boot.
+
+- **Folia 26.4 — unverified.** The connected fixture currently asserts and
+  reports 26.3. Update both version checks and receipts before using it
+  for 26.4. On each disposable YAML, SQLite and MySQL instance, verify
+  Doctor, two region-separated players, real GUI clicks, GET claims,
+  a paid single-quest reroll, successful and cancelled crafts, reconnect,
+  clean shutdown and persisted progress after restart.
+- **Leaf 26.4 — unverified.** After loader bootstrap, check Doctor and
+  progress a quest with a connected client. Verify the same player's
+  progress after a clean restart. Startup alone covers only the first step.
+- **CMI with CMILib and Injector, and The Newer Economy — unverified.**
+  Use owner-supplied licensed binaries in separate test instances. Record
+  Vault service priority and the selected provider, default MONEY balance
+  changes, no duplicate settlement after an ambiguous commit, refund to
+  the original provider after a switch, and balances after restart.
+- **AlbionMC-like staging — unverified.** Use an owner-created, fully
+  backed-up clone with isolated storage, optional plugins and real quest
+  YAML. Compare assignments, counters and progression before and after
+  restart. Keep migration disabled unless explicitly staged. Never run
+  fixtures against production.
 
 Official vendor references: https://papermc.io/downloads/paper ,
 https://papermc.io/downloads/folia , https://purpurmc.org/downloads ,
